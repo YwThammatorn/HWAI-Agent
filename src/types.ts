@@ -139,4 +139,9 @@ export type GradingRecord = {
   /** ยังไม่ใช่คะแนนที่นักศึกษาเห็น — ต้องผ่านการยืนยันของอาจารย์ก่อน */
   status: 'awaiting-instructor';
   trace: TraceEntry[];
+  /** ผลลัพธ์จากเครื่องมือ (OCR text, PDF text) */
+  toolOutputs?: {
+    ocrText?: string;
+    pdfText?: string;
+  };
 };

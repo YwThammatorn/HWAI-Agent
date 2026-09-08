@@ -8,7 +8,7 @@ import { parseCsvRubric } from './rubric.ts';
 import { pdfToSubmission } from './tool/pdf-reader.ts';
 import { ocrImage } from './tool/ocr.ts';
 import { parseFigmaUrl, fetchFigmaData, figmaToSubmission } from './tool/figma-api.ts';
-import { GroqJudge } from './model.ts';
+import { GroqJudge, estimateTokens } from './model.ts';
 import { grade } from './grade.ts';
 import { MockJudge } from './judge.ts';
 import { anonymize } from './anonymize.ts';
@@ -303,6 +303,13 @@ async function handleGrade(req: IncomingMessage, res: ServerResponse) {
       // Grade
       const record = await grade(submission, rubric, judge);
 
+      // Build prompt for display (same as grade() does internally)
+      const { anonymized: promptAnon, forbidden: promptForbidden } = anonymize(submission);
+      const promptDisplay = buildPrompt(rubric, promptAnon, promptForbidden);
+      const promptText = promptDisplay.system + '\n\n' + promptDisplay.instruction;
+      const promptTokens = estimateTokens(promptText);
+      const contextWindow = (judge as GroqJudge).getContextWindow?.() || 131072;
+
       // File info สำหรับ UI
       const fileInfo = {
         type: submission.figma.fileKey ? 'figma' : (item.doc?.type || 'pdf'),
@@ -316,7 +323,12 @@ async function handleGrade(req: IncomingMessage, res: ServerResponse) {
         })),
       };
 
-      results.push({ record, fileInfo, fileName: docLabel });
+      results.push({
+        record,
+        fileInfo,
+        promptDetails: { text: promptText, tokens: promptTokens, contextWindow },
+        fileName: docLabel,
+      });
       const label = students.length > 1 ? `${students.length} คน` : students[0].name;
       console.log(`  ✅ ${docLabel} (${label}) — ให้คะแนนเสร็จ`);
     } catch (err) {

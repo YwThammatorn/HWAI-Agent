@@ -3,6 +3,22 @@ import type { CriterionScore, Judge, JudgeOutput } from './judge.ts';
 import { parseAndValidate } from './judge.ts';
 
 /**
+ * Estimate token count from text.
+ * Thai: ~1.5 tokens/char, CJK: ~1 token/char, English: ~0.25 tokens/char
+ */
+export function estimateTokens(text: string): number {
+  let count = 0;
+  for (const ch of text) {
+    const code = ch.codePointAt(0)!;
+    if (code >= 0x0E00 && code <= 0x0E7F) count += 1.5; // Thai
+    else if (code >= 0x4E00 && code <= 0x9FFF) count += 1; // CJK
+    else if (code >= 0x20 && code <= 0x7E) count += 0.25; // ASCII
+    else count += 1;
+  }
+  return Math.ceil(count);
+}
+
+/**
  * ต่อกับ Groq API — ใช้โมเดล qwen/qwen3.8-27b
  *
  * Groq API เข้ากันได้กับ OpenAI format:
@@ -26,6 +42,18 @@ export class GroqJudge implements Judge {
     this.#model = model;
     this.#timeoutMs = timeoutMs;
     this.name = `groq:${model}`;
+  }
+
+  /** Context window size ของโมเดล */
+  getContextWindow(): number {
+    const map: Record<string, number> = {
+      'qwen/qwen3.8-27b': 131072,
+      'qwen/qwen3-32b': 32768,
+      'llama-3.3-70b-versatile': 131072,
+      'llama-3.1-8b-instant': 131072,
+      'gemma2-9b-it': 8192,
+    };
+    return map[this.#model] || 131072;
   }
 
   /**

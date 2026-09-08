@@ -82,6 +82,46 @@
 
     .file-item-remove:hover { color: #fca5a5; }
 
+    /* ── CSV Preview ── */
+    .csv-preview { margin-top: 0.75rem; }
+
+    .csv-preview-toggle {
+      background: none; border: none; color: #64748b; cursor: pointer;
+      font-size: 0.8rem; padding: 0.3rem 0; display: flex; align-items: center; gap: 0.4rem;
+    }
+
+    .csv-preview-toggle:hover { color: #94a3b8; }
+    .csv-preview-toggle .arrow { transition: transform 0.2s; font-size: 0.6rem; }
+    .csv-preview-toggle.open .arrow { transform: rotate(90deg); }
+
+    .csv-preview-content {
+      display: none; margin-top: 0.5rem; background: #0f172a; border-radius: 8px;
+      border: 1px solid #334155; max-height: 300px; overflow: auto;
+    }
+
+    .csv-preview-content.open { display: block; }
+    .csv-raw { padding: 0.75rem; font-size: 0.8rem; font-family: 'SF Mono', Monaco, monospace; color: #94a3b8; white-space: pre-wrap; word-break: break-all; }
+    .csv-table-wrap { overflow-x: auto; }
+    .csv-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+    .csv-table th, .csv-table td { padding: 0.4rem 0.6rem; text-align: left; border-bottom: 1px solid #1e293b; }
+    .csv-table th { background: #1e293b; color: #94a3b8; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; position: sticky; top: 0; }
+    .csv-table td { color: #e2e8f0; }
+    .csv-view-toggle { display: flex; gap: 0.5rem; margin-bottom: 0.5rem; }
+    .csv-view-btn { padding: 0.2rem 0.6rem; background: #1e293b; border: 1px solid #334155; border-radius: 4px; color: #64748b; cursor: pointer; font-size: 0.75rem; }
+    .csv-view-btn.active { background: #3b82f6; border-color: #3b82f6; color: white; }
+
+    /* ── Prompt Details ── */
+    .prompt-details { margin-top: 0.5rem; }
+    .prompt-details-header { cursor: pointer; display: flex; align-items: center; gap: 0.4rem; color: #64748b; font-size: 0.85rem; user-select: none; }
+    .prompt-details-header:hover { color: #94a3b8; }
+    .prompt-details-body { display: none; background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 0.75rem; margin-top: 0.5rem; max-height: 400px; overflow: auto; }
+    .prompt-details-body.open { display: block; }
+    .prompt-details-body pre { font-size: 0.8rem; font-family: 'SF Mono', Monaco, monospace; color: #94a3b8; white-space: pre-wrap; word-break: break-word; margin: 0; }
+
+    /* ── Tool Outputs ── */
+    .tool-output { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 0.75rem; margin-top: 0.5rem; max-height: 300px; overflow: auto; }
+    .tool-output pre { font-size: 0.8rem; font-family: 'SF Mono', Monaco, monospace; color: #94a3b8; white-space: pre-wrap; word-break: break-word; margin: 0; }
+
     /* ── Submissions Section ── */
     .submissions-section { margin-bottom: 1.5rem; }
 
@@ -587,6 +627,7 @@
         <div class="upload-hint">เลือกไฟล์ .csv</div>
         <div id="rubricFileInfo"></div>
       </div>
+      <div class="csv-preview" id="rubricPreview"></div>
     </div>
 
     <!-- Ground Truth Section -->
@@ -601,6 +642,7 @@
         <div class="upload-hint">เลือกไฟล์ .csv — คอลัมน์: submission_id, criterion_id, score, reason (ดูรายละเอียดใน README)</div>
         <div id="gtFileInfo"></div>
       </div>
+      <div class="csv-preview" id="gtPreview"></div>
     </div>
 
     <!-- Submissions Section -->
@@ -709,6 +751,69 @@
     let lastRubric = null;
     let lastEvaluationResult = null; // เก็บผล evaluation ล่าสุด
 
+    // ── CSV Preview Helpers ──
+    function parseSimpleCsv(text) {
+      const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim() !== '');
+      if (lines.length < 1) return null;
+      const parseRow = (line) => {
+        const result = []; let cur = '', inQ = false;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (inQ) { if (ch === '"') { if (i + 1 < line.length && line[i + 1] === '"') { cur += '"'; i++; } else inQ = false; } else cur += ch; }
+          else { if (ch === '"') inQ = true; else if (ch === ',') { result.push(cur); cur = ''; } else cur += ch; }
+        }
+        result.push(cur); return result;
+      };
+      return { headers: parseRow(lines[0]), rows: lines.slice(1).map(parseRow) };
+    }
+
+    function renderCsvPreview(containerId, csvText, type) {
+      const el = document.getElementById(containerId);
+      if (!csvText || !csvText.trim()) { el.innerHTML = ''; return; }
+      const parsed = parseSimpleCsv(csvText);
+      if (!parsed) { el.innerHTML = ''; return; }
+      const uid = containerId + '_' + Date.now();
+      const rubricCols = ['criterion_id','criterion_name','weight','max','layer','rule_kind','rule_param','cloIds','level_score','level_label','level_anchor'];
+      const gtColLabels = { submission_id:'รหัสชิ้นงาน', criterion_id:'เกณฑ์', score:'คะแนน', reason:'เหตุผล', student_name:'ชื่อ', group_name:'กลุ่ม' };
+      const colLabels = type === 'rubric' ? Object.fromEntries(rubricCols.map(c => [c, c])) : gtColLabels;
+      el.innerHTML = `
+        <button class="csv-preview-toggle" id="toggle_${uid}" onclick="toggleCsvPreview('${uid}')"><span class="arrow">▶</span> ดูข้อมูล CSV</button>
+        <div class="csv-preview-content" id="content_${uid}">
+          <div class="csv-view-toggle">
+            <button class="csv-view-btn active" onclick="switchCsvView('${uid}','raw',this)">Raw</button>
+            <button class="csv-view-btn" onclick="switchCsvView('${uid}','table',this)">Table</button>
+          </div>
+          <div id="raw_${uid}" class="csv-raw">${esc(csvText)}</div>
+          <div id="tbl_${uid}" style="display:none" class="csv-table-wrap"><table class="csv-table"><thead><tr>${parsed.headers.map(h => `<th>${esc(colLabels[h] || h)}</th>`).join('')}</tr></thead><tbody>${parsed.rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+        </div>`;
+    }
+
+    window.toggleCsvPreview = function(uid) {
+      const btn = document.getElementById('toggle_' + uid);
+      const content = document.getElementById('content_' + uid);
+      const isOpen = content.classList.toggle('open');
+      btn.classList.toggle('open', isOpen);
+    };
+
+    window.switchCsvView = function(uid, view, btn) {
+      const raw = document.getElementById('raw_' + uid);
+      const tbl = document.getElementById('tbl_' + uid);
+      raw.style.display = view === 'raw' ? 'block' : 'none';
+      tbl.style.display = view === 'table' ? 'block' : 'none';
+      btn.parentElement.querySelectorAll('.csv-view-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    };
+
+    function calcRubricMax(rubric) {
+      if (!rubric || !rubric.criteria) return 100;
+      return rubric.criteria.reduce((sum, c) => sum + (c.max || 0), 0);
+    }
+
+    function calcContextWindowPct(tokens, contextWindow) {
+      const ctx = contextWindow || 131072;
+      return (tokens / ctx * 100).toFixed(1);
+    }
+
     // ── Rubric ──
     document.getElementById('rubricInput').addEventListener('change', (e) => {
       const file = e.target.files[0];
@@ -732,9 +837,11 @@
           <span class="file-item-name">📋 ${esc(rubricFileName)}</span>
           <button class="file-item-remove" onclick="event.stopPropagation(); removeRubric()">×</button>
         </div>`;
+        renderCsvPreview('rubricPreview', rubricCsv, 'rubric');
       } else {
         card.classList.remove('has-file');
         info.innerHTML = '';
+        document.getElementById('rubricPreview').innerHTML = '';
       }
     }
 
@@ -767,9 +874,11 @@
           <span class="file-item-name">🎯 ${esc(groundTruthFileName)}</span>
           <button class="file-item-remove" onclick="event.stopPropagation(); removeGroundTruth()">×</button>
         </div>`;
+        renderCsvPreview('gtPreview', groundTruthCsv, 'gt');
       } else {
         card.classList.remove('has-file');
         info.innerHTML = '';
+        document.getElementById('gtPreview').innerHTML = '';
       }
     }
 
@@ -1065,7 +1174,8 @@
       const { results, rubric } = data;
       lastGradingData = data;
       lastRubric = rubric;
-      const scores = results.map(r => r.record.weightedTotal * 100);
+      const rubricMax = calcRubricMax(rubric);
+      const scores = results.map(r => r.record.weightedTotal * rubricMax);
       document.getElementById('summaryCount').textContent = results.length;
       document.getElementById('summaryAvg').textContent = (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1);
       document.getElementById('summaryMax').textContent = Math.max(...scores).toFixed(1);
@@ -1076,9 +1186,9 @@
       tabsEl.style.display = results.length === 1 ? 'none' : 'flex';
 
       tabsEl.innerHTML = results.map((r, i) => {
-        const score = (r.record.weightedTotal * 100).toFixed(1);
+        const score = (r.record.weightedTotal * rubricMax).toFixed(1);
         const label = r.fileInfo?.fileName || `ชิ้นงาน ${i + 1}`;
-        return `<div class="submission-tab ${i === 0 ? 'active' : ''}" onclick="switchTab(${i})" data-tab="${i}">${esc(label)} — ${score}</div>`;
+        return `<div class="submission-tab ${i === 0 ? 'active' : ''}" onclick="switchTab(${i})" data-tab="${i}">${esc(label)} — ${score} / ${rubricMax}</div>`;
       }).join('');
 
       panelsEl.innerHTML = results.map((r, i) =>
@@ -1097,11 +1207,29 @@
     }
 
     function renderSingleResult(result, rubric) {
-      const { record, fileInfo } = result;
-      const total = (record.weightedTotal * 100).toFixed(1);
+      const { record, fileInfo, promptDetails } = result;
+      const rubricMax = calcRubricMax(rubric);
+      const total = (record.weightedTotal * rubricMax).toFixed(1);
       let html = `<div class="result-card"><h2>📊 ผลการให้คะแนน</h2>
-        <div class="total-score"><div class="number">${total} / 100</div>
+        <div class="total-score"><div class="number">${total} / ${rubricMax}</div>
         <div class="label">คะแนนรวมถ่วงน้ำหนัก</div></div></div>`;
+
+      // Prompt Details
+      if (promptDetails && promptDetails.text) {
+        const pct = calcContextWindowPct(promptDetails.tokens, promptDetails.contextWindow);
+        const uid = 'prompt_' + Date.now();
+        html += `<div class="result-card"><h2>📝 Prompt Details</h2>
+          <div style="display:flex;gap:1.5rem;align-items:center;margin-bottom:0.5rem;">
+            <span style="font-size:0.85rem;color:#94a3b8;">Tokens: <strong style="color:#3b82f6;">${promptDetails.tokens.toLocaleString()}</strong></span>
+            <span style="font-size:0.85rem;color:#94a3b8;">Context Window: <strong style="color:#3b82f6;">${pct}%</strong></span>
+          </div>
+          <div class="prompt-details">
+            <div class="prompt-details-header" onclick="document.getElementById('${uid}').classList.toggle('open'); this.classList.toggle('open')">
+              <span class="arrow">▶</span> ดู prompt ที่ส่งให้ LLM
+            </div>
+            <div class="prompt-details-body" id="${uid}"><pre>${esc(promptDetails.text)}</pre></div>
+          </div></div>`;
+      }
 
       if (fileInfo) {
         const title = fileInfo.type === 'pdf' ? '📄 ข้อมูลจาก PDF' : '🖼️ ข้อมูลจากไฟล์ภาพ';
@@ -1109,6 +1237,21 @@
           ${fileInfo.pages.map(p => `<div class="pdf-page"><span class="pdf-page-id">${p.id}</span> — ${esc(p.name)}
             <div class="pdf-page-text">${esc(p.textPreview)}${p.textPreview.length >= 200 ? '...' : ''}</div></div>`).join('')}
         </div></div>`;
+
+        // Tool outputs — show full OCR/PDF text
+        const toolTexts = fileInfo.pages.map(p => p.textPreview).filter(t => t && t !== '(ไม่มีข้อความ)');
+        if (toolTexts.length > 0) {
+          const toolType = fileInfo.type === 'pdf' ? 'PDF' : 'OCR';
+          const fullText = fileInfo.pages.map(p => `[${p.id}] ${p.name}\n${p.textPreview}`).join('\n\n');
+          const toolUid = 'tool_' + Date.now();
+          html += `<div class="result-card"><h2>🔧 Tool Output (${toolType})</h2>
+            <div class="prompt-details">
+              <div class="prompt-details-header" onclick="document.getElementById('${toolUid}').classList.toggle('open'); this.classList.toggle('open')">
+                <span class="arrow">▶</span> ดูข้อความที่ถอดได้จาก ${toolType}
+              </div>
+              <div class="prompt-details-body" id="${toolUid}"><pre>${esc(fullText)}</pre></div>
+            </div></div>`;
+        }
       }
 
       html += `<div class="result-card"><h2>📝 คะแนนรายเกณฑ์</h2>
