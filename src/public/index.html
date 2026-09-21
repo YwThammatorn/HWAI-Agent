@@ -814,6 +814,14 @@
       return (tokens / ctx * 100).toFixed(1);
     }
 
+    // ตัดก้อน base64 ของภาพออกจาก request body ก่อนแสดง — ไม่งั้นหน้าจอล้นด้วยข้อมูลรูป
+    function formatRequestBody(body) {
+      const json = JSON.stringify(body, null, 2);
+      return json
+        .replace(/data:(image\/[a-z0-9+.-]+);base64,[A-Za-z0-9+/=]+/g, (m, mt) => `data:${mt};base64,<ข้อมูลรูป base64 ยาว ${m.length.toLocaleString()} ตัวอักษร — ตัดออก>`)
+        .replace(/"([A-Za-z0-9+/]{200,}={0,2})"/g, (m, b64) => `"<base64 ยาว ${b64.length.toLocaleString()} ตัวอักษร — ตัดออก>"`);
+    }
+
     // ── Rubric ──
     document.getElementById('rubricInput').addEventListener('change', (e) => {
       const file = e.target.files[0];
@@ -1207,7 +1215,7 @@
     }
 
     function renderSingleResult(result, rubric) {
-      const { record, fileInfo, promptDetails } = result;
+      const { record, fileInfo, promptDetails, requestBody } = result;
       const rubricMax = calcRubricMax(rubric);
       const total = (record.weightedTotal * rubricMax).toFixed(1);
       let html = `<div class="result-card"><h2>📊 ผลการให้คะแนน</h2>
@@ -1221,13 +1229,28 @@
         html += `<div class="result-card"><h2>📝 Prompt Details</h2>
           <div style="display:flex;gap:1.5rem;align-items:center;margin-bottom:0.5rem;">
             <span style="font-size:0.85rem;color:#94a3b8;">Tokens: <strong style="color:#3b82f6;">${promptDetails.tokens.toLocaleString()}</strong></span>
-            <span style="font-size:0.85rem;color:#94a3b8;">Context Window: <strong style="color:#3b82f6;">${pct}%</strong></span>
+            <span style="font-size:0.85rem;color:#94a3b8;">Context Window: <strong style="color:#3b82f6;">${pct}%</strong> <span style="color:#64748b;">(${(promptDetails.contextWindow || 131072).toLocaleString()} tokens)</span></span>
           </div>
           <div class="prompt-details">
             <div class="prompt-details-header" onclick="document.getElementById('${uid}').classList.toggle('open'); this.classList.toggle('open')">
               <span class="arrow">▶</span> ดู prompt ที่ส่งให้ LLM
             </div>
             <div class="prompt-details-body" id="${uid}"><pre>${esc(promptDetails.text)}</pre></div>
+          </div></div>`;
+      }
+
+      // Request Body — ตัวที่ buildRequestBody() จะส่งจริงให้ผู้ให้บริการโมเดล
+      if (requestBody && requestBody.body) {
+        const reqUid = 'reqbody_' + Date.now();
+        html += `<div class="result-card"><h2>📤 Request Body</h2>
+          <div style="margin-bottom:0.5rem;">
+            <span style="font-size:0.85rem;color:#94a3b8;">Judge: <strong style="color:#3b82f6;">${esc(requestBody.model)}</strong></span>
+          </div>
+          <div class="prompt-details">
+            <div class="prompt-details-header" onclick="document.getElementById('${reqUid}').classList.toggle('open'); this.classList.toggle('open')">
+              <span class="arrow">▶</span> ดู request body ที่ส่งให้โมเดล
+            </div>
+            <div class="prompt-details-body" id="${reqUid}"><pre>${esc(formatRequestBody(requestBody.body))}</pre></div>
           </div></div>`;
       }
 

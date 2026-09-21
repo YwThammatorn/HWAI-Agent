@@ -10,7 +10,7 @@ import { ocrImage } from './tool/ocr.ts';
 import { parseFigmaUrl, fetchFigmaData, figmaToSubmission } from './tool/figma-api.ts';
 import { GroqJudge, estimateTokens } from './model.ts';
 import { grade } from './grade.ts';
-import { MockJudge } from './judge.ts';
+import { MockJudge, type Judge } from './judge.ts';
 import { anonymize } from './anonymize.ts';
 import { buildPrompt } from './prompt.ts';
 import { parseGroundTruthCsv, type GroundTruthData } from './ground-truth.ts';
@@ -253,6 +253,7 @@ async function handleGrade(req: IncomingMessage, res: ServerResponse) {
     record: unknown;
     fileInfo: { type: string; fileName: string; pageCount: number; hasImage: boolean; pages: { id: string; name: string; textPreview: string }[] };
     fileName: string;
+    requestBody?: { model: string; body: object } | null;
   }[] = [];
   const errors: { fileName: string; error: string }[] = [];
 
@@ -310,6 +311,13 @@ async function handleGrade(req: IncomingMessage, res: ServerResponse) {
       const promptTokens = estimateTokens(promptText);
       const contextWindow = (judge as GroqJudge).getContextWindow?.() || 131072;
 
+      // Build request body for display (same as judge.score() does internally)
+      // buildRequestBody ประกอบได้โดยไม่ต้องยิง API จริง — judge ไหนไม่รองรับจะได้ null
+      const requestBodyBuilder = (judge as Judge).buildRequestBody;
+      const requestBody = requestBodyBuilder
+        ? { model: judge.name, body: requestBodyBuilder.call(judge, promptDisplay) }
+        : null;
+
       // File info สำหรับ UI
       const fileInfo = {
         type: submission.figma.fileKey ? 'figma' : (item.doc?.type || 'pdf'),
@@ -327,6 +335,7 @@ async function handleGrade(req: IncomingMessage, res: ServerResponse) {
         record,
         fileInfo,
         promptDetails: { text: promptText, tokens: promptTokens, contextWindow },
+        requestBody,
         fileName: docLabel,
       });
       const label = students.length > 1 ? `${students.length} คน` : students[0].name;

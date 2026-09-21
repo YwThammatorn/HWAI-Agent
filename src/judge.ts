@@ -36,6 +36,11 @@ export type JudgeOutput = {
 export interface Judge {
   readonly name: string;
   score(prompt: GradingPrompt): Promise<JudgeOutput>;
+  /**
+   * ประกอบ body ที่จะส่งจริงไปหาผู้ให้บริการโมเดล — ใช้แสดงใน UI เพื่อ debug
+   * ทำได้โดยไม่ต้องมี endpoint จริง จึงเรียกได้ทุก judge (ตัวไหนไม่รองรับให้คืน null)
+   */
+  buildRequestBody?(prompt: GradingPrompt): object;
 }
 
 // ═════════════════════════ 1. Mock — ใช้พัฒนาและเทสต์ ═════════════════════════
@@ -136,6 +141,8 @@ export class VllmJudge implements Judge {
       body: JSON.stringify(this.buildRequestBody(prompt)),
       signal: AbortSignal.timeout(this.#timeoutMs),
     });
+
+    console.log(JSON.stringify(this.buildRequestBody(prompt)));
 
     if (!res.ok) {
       throw new Error(`vLLM ตอบ ${res.status}: ${await res.text()}`);
