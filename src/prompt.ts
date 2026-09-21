@@ -45,12 +45,32 @@ export function buildPrompt(
     '- ตอบเป็น JSON ตามโครงที่กำหนดเท่านั้น ห้ามมีข้อความอื่นนอก JSON',
   ].join('\n');
 
+  // กรณีชิ้นงานเป็นไฟล์รูปภาพ — ข้อความที่ถอดด้วย OCR ถูกเก็บไว้ใน texts ของเฟรม
+  // (ดู imageToSubmission ใน server.ts) ส่วน Figma/PDF มีข้อความเต็มมาใน texts อยู่แล้ว
+  // จึงแยกกรณี: ใส่หัวข้อ "ข้อความจาก OCR" เฉพาะเมื่อมีภาพแนบเท่านั้น
+  const isImageSubmission = sub.images.length > 0;
+  const ocrTexts = isImageSubmission
+    ? sub.frames.flatMap((f) => f.texts.map((t) => t.content.trim())).filter((t) => t.length > 0)
+    : [];
+
   const instruction = [
     `ชิ้นงาน: ${rubric.assignment}`,
     `รหัสชิ้นงาน: ${sub.alias}`,
     '',
     'หน้าจอที่ส่งมา:',
     ...sub.frames.map((f) => `  - ${f.id} — "${f.name}" (${f.bbox.w}×${f.bbox.h})`),
+    ...(isImageSubmission
+      ? [
+          '',
+          'ชิ้นงานนี้เป็นไฟล์รูปภาพ — นอกจากภาพที่แนบมาแล้ว ยังมีข้อความที่ถอดด้วย OCR แนบอยู่ด้านล่าง',
+          'ให้ใช้ทั้งภาพและข้อความ OCR ร่วมกันในการหาหลักฐาน ถ้าข้อความ OCR คลาดเคลื่อน ให้ยึดภาพเป็นหลัก',
+          '',
+          'ข้อความจาก OCR:',
+          ...(ocrTexts.length > 0
+            ? ocrTexts.map((t) => `---\n${t}`)
+            : ['(ไม่พบข้อความที่ถอดได้จากภาพ — ให้ใช้ภาพล้วนในการตัดสิน)']),
+        ]
+      : []),
     '',
     'เกณฑ์ที่ต้องให้คะแนน:',
     ...llmCriteria.map(renderCriterion),
