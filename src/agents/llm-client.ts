@@ -1,0 +1,132 @@
+import type { AgentTool } from '../tools/index.ts';
+
+/**
+ * ════════════════════════════════════════════════════════════════════
+ *  Phase 3 — ตัวต่อ LLM สำหรับ Agent Loop
+ *  (แยกจาก src/judge.ts ที่เป็น one-shot GradingJudge — อันนี้คุยแบบหลายรอบ
+ *   เพื่อให้โมเดลเรียก tools ได้ ตามแนวทาง Agent_Criterion_Guide)
+ * ════════════════════════════════════════════════════════════════════
+ *
+ * ใช้ OpenAI-style chat completions (Groq เข้ากันได้):
+ *   POST /v1/chat/completions พร้อม tools[] และ tool_choice
+ *
+ * ไม่แตะ GroqJudge / VllmJudge / AnthropicJudge เดิมเลย
+ */
+
+export type AgentChatMessage =
+  | { role: 'system' | 'user'; content: string }
+  | {
+      role: 'assistant';
+      content: string | null;
+      tool_calls?: { type: 'function'; id: string; function: { name: string; arguments: string } }[];
+    }
+  | { role: 'tool'; tool_call_id: string; content: string };
+
+export type ToolChoice = 'auto' | { type: 'function'; function: { name: string } };
+
+export type LlmTurn = {
+  content: string | null;
+  tool_calls: { id: string; name: string; arguments: string }[];
+};
+
+export interface AgentLLM {
+  readonly name: string;
+  chat(
+    messages: AgentChatMessage[],
+    tools: AgentTool[],
+    toolChoice?: ToolChoice,
+  ): Promise<LlmTurn>;
+}
+
+/** แปลง AgentTool → payload รูป OpenAI function-calling */
+export function toolsToApiPayload(tools: AgentTool[]): object[] {
+  return tools.map((t) => ({
+    type: 'function',
+    function: { name: t.name, description: t.description, parameters: t.parameters },
+  }));
+}
+
+/** อ่านเวลารอจากข้อความ 429 ของ Groq เช่น "Please try again in 37.79s" — ไม่ใช่ 429 คืน null */
+function parseRateLimitWait(message: string): number | null {
+  if (!message.includes('429')) return null;
+  const m = message.match(/try again in ([0-9.]+)s/i);
+  return m ? Math.min(Number(m[1]) + 1, 90) : 60;
+}
+
+export class GroqAgentLLM implements AgentLLM {
+  readonly name: string;
+  readonly #apiKey: string;
+  readonly #model: string;
+  readonly #timeoutMs: number;
+
+  constructor(apiKey: string, model = 'qwen/qwen3.8-27b', timeoutMs = 120_000) {
+    this.#apiKey = apiKey;
+    this.#model = model;
+    this.#timeoutMs = timeoutMs;
+    this.name = `groq-agent:${model}`;
+  }
+
+  async chat(
+    messages: AgentChatMessage[],
+    tools: AgentTool[],
+    toolChoice: ToolChoice = 'auto',
+  ): Promise<LlmTurn> {
+    // 429 = rate limit ของ tier ฟรี — รอตามเวลาที่ API แจ้งแล้วลองใหม่ได้รอบครั้งคู่
+    for (let attempt = 3; ; attempt--) {
+      try {
+        return await this.#chatOnce(messages, tools, toolChoice);
+      } catch (err) {
+        const waitSec = parseRateLimitWait((err as Error).message);
+        if (attempt <= 1 || waitSec === null) throw err;
+        console.warn(
+          `  ⏳ 429 rate limit — รอ ${Math.ceil(waitSec)} วินาที แล้วลองใหม่ (เหลือ ${attempt - 1} ครั้ง)`,
+        );
+        await new Promise((r) => setTimeout(r, (waitSec + 1) * 1000));
+      }
+    }
+  }
+
+  async #chatOnce(
+    messages: AgentChatMessage[],
+    tools: AgentTool[],
+    toolChoice: ToolChoice,
+  ): Promise<LlmTurn> {
+    const body: Record<string, unknown> = {
+      model: this.#model,
+      messages,
+      temperature: 0, // การตรวจงานต้องการผลซ้ำได้
+      max_tokens: 4096,
+      tools: toolsToApiPayload(tools),
+    };
+    // บังคับเรียก tool เมื่อใช้ (toolChoice: 'auto' ไม่ต้องใส่ — เหมือน OpenAI)
+    if (toolChoice !== 'auto') body.tool_choice = toolChoice;
+
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${this.#apiKey}`,
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(this.#timeoutMs),
+    });
+
+    if (!res.ok) throw new Error(`Groq API ตอบ ${res.status}: ${await res.text()}`);
+
+    const json = (await res.json()) as {
+      choices: { message: { content: string | null; tool_calls?: {
+        id: string;
+        function: { name: string; arguments: string };
+      }[] } }[];
+    };
+    const msg = json.choices[0]?.message;
+    return {
+      content: msg?.content ?? null,
+      tool_calls: (msg?.tool_calls ?? []).map((tc) => ({
+        id: tc.id,
+        name: tc.function.name,
+        arguments: tc.function.arguments,
+      })),
+    };
+  }
+}

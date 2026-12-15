@@ -197,4 +197,61 @@ npm test    # 10 เทสต์ — รันได้โดยไม่ต้�
 | **QWK** | Quadratic Weighted Kappa | CI lower ≥ 0.60 |
 | **Bias** | Mean Signed Error (บอกทิศ) | |Bias| < 0.25 ระดับ |
 | **MAE** | Mean Absolute Error | ใช้ประกอบ |
-| **ICC(2,1)** | Intraclass Correlation | เทียบกับวรรณกรรม |
+| **Evidence Validity** | หลักฐานที่อ้าง node id มีจริง + ค่าตรง snapshot | ห้ามมี evidence ปลอม |
+
+---
+
+## Criterion Agent C4 — Layout, Spacing & Alignment (MVP)
+
+ตามแนวทางใน `materials/Agent_Criterion_Guide.pdf` — Agent ที่ตรวจเกณฑ์เดียว (C4) แบบ
+**Agentic Evidence Retrieval**: โมเดเลเลือก tool, ค้น node, วิเคราะห์หลักฐาน แล้วให้คะแนนเอง
+Rubric อ้างอิงจาก `materials/rubric/UXUI_Final_Rubric.xlsx` (C4 · น้ำหนัก 10/75 · CLO1, CLO3)
+
+### โครงสร้างไฟล์ใหม่ (ปรับตามบริบทโปรเจกต์เดิม)
+
+| ไฟล์ | เฟส | หน้าที่ |
+|---|---|---|
+| `src/tool/node-index.ts` | 1 | Snapshot + **NodeIndex** (`nodes/parents/frameOf/frames`) — สร้างครั้งเดียว ไม่เรียก Figma API ซ้ำ |
+| `src/tool/figma-api.ts` | — | Figma client เดิม (ใช้อยู่แล้ว) |
+| `src/tools/` (5 ไฟล์ + index) | 2 | **Evidence Retrieval Tools**: `list_frames`, `search_nodes`, `get_node`, `get_children`, `analyze_spacing` — spacing คำนวณด้วยโค้ดจาก bbox/auto layout ไม่ให้ LLM คำนวณเอง |
+| `src/agents/llm-client.ts` | 3 | ตัวต่อ chat-completions แบบ function calling (`GroqAgentLLM`) + retry เมื่อ 429 |
+| `src/agents/criterion-agent.ts` | 3 | **Tool-Calling Loop** — เลือก tool เอง + เงื่อนไขหยุด (maxToolCalls, งบตัวอักษร, เวลา) + บีบประวัติ |
+| `src/agents/c4-layout-agent.ts` | 3-4 | Rubric C4 จาก Excel + system prompt + **Evidence Validation** (node id มีจริง · ค่าตรง snapshot · level 0–3) |
+| `src/agents/c4-demo.ts` / `c4-tools-demo.ts` | 5 | CLI รันจริง / ทดสอบ tools โดยไม่ใช้ LLM |
+| `test/node-index.test.ts`, `test/c4-tools.test.ts`, `test/c4-agent.test.ts` | 5 | เทสต์ 3 ระดับ (unit / tools / agent loop ด้วย LLM ปลอม) |
+
+### ผลตรวจ (Structured JSON ตาม §Phase 4)
+
+```json
+{
+  "criterion_id": "C4",
+  "level": 1,
+  "reason": "พบความไม่สม่ำเสมอของ spacing/padding หลายจุดข้ามหน้าจอ...",
+  "evidence": [{ "node_ids": ["2:13"], "property": "gaps",
+                 "observed_values": [0,0,0,0,0,0,0], "unit": "px" }],
+  "coverage": { "frames_total": 3, "frames_inspected": 3 },
+  "status": "completed"
+}
+```
+
+หลักฐานที่อ้าง node id ที่ไม่มีใน snapshot หรือค่าที่ปลอมจะถูกตัดทิ้ง — ถ้าเหลือ 0 ชิ้นและ level > 0
+ผลเป็น `needs-human` ไม่ปล่อยคะแนนเดา แปลงเป็น `CriterionScore` ของท่อหลักได้ผ่าน `c4ResultToCriterionScore()`
+(คะแนนเชิงเส้น: level 2 → 2/3×10 ≈ 6.67 คะแนน — **ต้องให้อาจารย์ยืนยันก่อนใช้จริง**)
+
+### รัน
+
+```bash
+# ทดสอบ tools โดยไม่ใช้ LLM (พิสูจน์ผลตรวจด้วยมือได้)
+node --experimental-strip-types src/agents/c4-tools-demo.ts \
+    --snapshot materials/node_tree_responses/HWAI_test_66010123_NodeTree.json
+
+# รัน agent จริง (ต้องมี GROQ_API_KEY และ FIGMA_API_KEY ใน .env)
+node --experimental-strip-types --env-file=.env src/agents/c4-demo.ts \
+    --snapshot materials/node_tree_responses/HWAI_test_66010123_NodeTree.json
+# หรือจาก Figma URL
+node --experimental-strip-types --env-file=.env src/agents/c4-demo.ts \
+    --url "https://www.figma.com/design/<key>/<name>?node-id=0-1"
+```
+
+ไฟล์ที่มี snapshot ที่เก็บไว้แล้วใน `materials/node_tree_responses/` ใช้ได้ทันทีโดยไม่เรียก Figma API
+ผลที่บันทึกลง `materials/evaluation_result/c4-result-*.json` (คะแนน + evidence + tool call trace)
