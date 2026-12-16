@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { NodeIndex } from '../src/tool/node-index.ts';
+import type { NodeIndex } from '../src/adapter/node-index.ts';
 import { validateC4Submit, runC4LayoutAgent, c4ResultToCriterionScore, C4_CRITERION } from '../src/agents/c4-layout-agent.ts';
 import type { CriterionAgentResult } from '../src/agents/criterion-agent.ts';
 import type { AgentChatMessage, AgentLLM, LlmTurn, ToolChoice } from '../src/agents/llm-client.ts';

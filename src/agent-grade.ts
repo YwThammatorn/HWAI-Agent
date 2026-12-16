@@ -3,7 +3,7 @@ import { GuardedAgentLLM } from './agents/guarded-llm.ts';
 import { agentResultToCriterionScore, runCriterionAgent } from './agents/criterion-agent.ts';
 import type { AgentLLM } from './agents/llm-client.ts';
 import { getAgentFactory } from './agents/registry.ts';
-import { buildNodeIndex, type FigmaSnapshot } from './tool/node-index.ts';
+import { buildNodeIndex, type FigmaSnapshot } from './adapter/node-index.ts';
 import type { CriterionScore, GradingRecord, Rubric, TraceEntry } from './types.ts';
 
 /**

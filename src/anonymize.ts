@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { FigmaSnapshot, SnapshotNode } from './tool/node-index.ts';
+import type { FigmaSnapshot, SnapshotNode } from './adapter/node-index.ts';
 
 /**
  * ถอดตัวตนของ Figma snapshot ก่อนส่งให้ LLM ภายนอก (Groq)

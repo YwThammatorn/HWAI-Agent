@@ -1,7 +1,7 @@
-import { buildNodeIndex, snapshotFromJsonFile, fetchFigmaSnapshot } from '../tool/node-index.ts';
-import { parseFigmaUrl } from '../tool/figma-api.ts';
+import { buildNodeIndex, snapshotFromJsonFile, fetchFigmaSnapshot } from '../adapter/node-index.ts';
+import { parseFigmaUrl } from '../adapter/figma-api.ts';
 import { CRITERION_AGENT_TOOLS, TOOLS_BY_NAME } from '../tools/index.ts';
-import type { NodeIndex, FigmaSnapshot } from '../tool/node-index.ts';
+import type { NodeIndex, FigmaSnapshot } from '../adapter/node-index.ts';
 
 /**
  * ════════════════════════════════════════════════════════════════════

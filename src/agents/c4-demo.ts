@@ -1,12 +1,12 @@
-import { buildNodeIndex, snapshotFromJsonFile } from '../tool/node-index.ts';
-import { loadSnapshot } from '../tool/snapshot-loader.ts';
+import { buildNodeIndex, snapshotFromJsonFile } from '../adapter/node-index.ts';
+import { loadSnapshot } from '../adapter/snapshot-loader.ts';
 import { C4_CRITERION, levelToPoints, c4ResultToCriterionScore } from './c4-layout-agent.ts';
 import { runC4LayoutAgent } from './c4-layout-agent.ts';
 import { GroqAgentLLM } from './llm-client.ts';
 import { GuardedAgentLLM } from './guarded-llm.ts';
 import { anonymizeSnapshot } from '../anonymize.ts';
-import type { NodeIndex, FigmaSnapshot } from '../tool/node-index.ts';
-import { nodeDescriptor } from '../tool/node-index.ts';
+import type { NodeIndex, FigmaSnapshot } from '../adapter/node-index.ts';
+import { nodeDescriptor } from '../adapter/node-index.ts';
 
 /**
  * ════════════════════════════════════════════════════════════════════

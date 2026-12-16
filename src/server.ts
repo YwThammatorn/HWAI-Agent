@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
 
 import { parseCsvRubric } from './rubric.ts';
-import { loadSnapshot } from './tool/snapshot-loader.ts';
+import { loadSnapshot } from './adapter/snapshot-loader.ts';
 import { GroqAgentLLM, type AgentLLM } from './agents/llm-client.ts';
 import { MockAgentLLM } from './agents/mock-llm.ts';
 import { agentGrade } from './agent-grade.ts';

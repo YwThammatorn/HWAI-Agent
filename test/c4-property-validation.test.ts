@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateC4Submit } from '../src/agents/c4-layout-agent.ts';
-import { buildNodeIndex, type FigmaSnapshot, type SnapshotNode, type NodeIndex } from '../src/tool/node-index.ts';
+import { buildNodeIndex, type FigmaSnapshot, type SnapshotNode, type NodeIndex } from '../src/adapter/node-index.ts';
 
 /**
  * fixture จำลองเคสจริงจากไฟล์ HWAI_test_66010123 (node_id 2:54 / 2:55):

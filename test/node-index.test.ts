@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildNodeIndex, nodePath, nodeDescriptor, type FigmaSnapshot, type SnapshotNode } from '../src/tool/node-index.ts';
+import { buildNodeIndex, nodePath, nodeDescriptor, type FigmaSnapshot, type SnapshotNode } from '../src/adapter/node-index.ts';
 
 /** fixture ต้นไม้ที่คำนวณด้วยมือได้:
  *   SCREEN_A 0:1 360×640
