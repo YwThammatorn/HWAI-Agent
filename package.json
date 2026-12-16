@@ -10,9 +10,5 @@
   "scripts": {
     "server": "node --experimental-strip-types --env-file=.env src/server.ts",
     "test": "node --experimental-strip-types --test test/*.test.ts"
-  },
-  "dependencies": {
-    "pdf-parse": "^1.1.1",
-    "tesseract.js": "^7.0.0"
   }
 }

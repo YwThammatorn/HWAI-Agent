@@ -1,9 +1,8 @@
-import type { Criterion } from '../types.ts';
-import type { NodeIndex, NodeRecord } from '../tool/node-index.ts';
-import { nodeDescriptor } from '../tool/node-index.ts';
+import type { Criterion, CriterionScore } from '../types.ts';
+import type { NodeIndex } from '../tool/node-index.ts';
 import { buildNodeIndex, type FigmaSnapshot } from '../tool/node-index.ts';
 import type { CriterionAgentResult, CriterionAgentStatus, EvidenceItem, SubmitVerdict } from './criterion-agent.ts';
-import { runCriterionAgent } from './criterion-agent.ts';
+import { runCriterionAgent, agentResultToCriterionScore } from './criterion-agent.ts';
 import type { AgentLLM } from './llm-client.ts';
 import { analyzeSpacingTool } from '../tools/analyze-spacing.ts';
 import type { SpacingAnalysis } from '../tools/tool-types.ts';
@@ -79,12 +78,12 @@ export function levelToPoints(level: number): number {
 // ───────────────────── System Prompt ─────────────────────
 
 /** ประกอบ system prompt ของ C4 — ใส่ overview ของไฟล์ + rubric levels + กฎห้ามอ้าง evidence ปลอม */
-export function buildC4SystemPrompt(index: NodeIndex): string {
+export function buildC4SystemPrompt(index: NodeIndex, criterion: Criterion = C4_CRITERION): string {
   const frames = index.frames
     .map((id) => index.nodes.get(id))
     .filter((f): f is NonNullable<typeof f> => !!f)
     .map((f) => `  - ${f.id} "${f.name}" ${f.bbox ? `${f.bbox.w}×${f.bbox.h}` : ''}`);
-  const levels = C4_CRITERION.levels
+  const levels = criterion.levels
     .slice()
     .sort((a, b) => b.score - a.score)
     .map((l) => `  ${l.score} = ${l.label} — ${l.anchor}`)
@@ -92,7 +91,7 @@ export function buildC4SystemPrompt(index: NodeIndex): string {
 
   return `คุณเป็นผู้ตรวจเกณฑ์ [C4] Layout, Spacing & Alignment ของงานออกแบบ UX/UI บน Figma
 
-เกณฑ์: ${C4_CRITERION.name}
+เกณฑ์: ${criterion.name}
 ระดับคะแนน 0–3:
 ${levels}
 
@@ -377,45 +376,9 @@ export async function runC4LayoutAgent(
 
 // ───────────────────── แปลงผลเข้าท่อหลัก ─────────────────────
 
-/**
- * แปลงผลของ CriterionAgentResult เป็น CriterionScore ชนิดเดิมของท่อ grade() —
- * frameId ใช้ node ตัวแรกของหลักฐานที่ validate ผ่าน (ไม่แตก evidence ที่อ้าง node ผิด)
- * ให้เพิ่มท่อหลักเรียกใช้ได้ต่อโดยไม่ต้องแก้ index.html
- */
-export function c4ResultToCriterionScore(
-  result: CriterionAgentResult,
-  index: NodeIndex,
-): {
-  criterionId: string;
-  score: number;
-  reason: string;
-  evidence: { frameId: string; note: string }[];
-  source: 'llm';
-  producedBy: string;
-  needsHuman: boolean;
-} {
-  const evidence: { frameId: string; note: string }[] = [];
-  for (const ev of result.evidence) {
-    // node แรกที่มีอยู่จริง — validation นี้การันตีว่ามีทุกตัว แต่กัน undefined อยู่ดี
-    const first = ev.node_ids[0];
-    const rec: NodeRecord | undefined = first ? index.nodes.get(first) : undefined;
-    evidence.push({
-      frameId: rec?.frameId ?? first ?? 'unknown',
-      note: `${ev.property}${ev.observed_values ? ` = ${ev.observed_values.join(', ')}${ev.unit ? ` ${ev.unit}` : ''}` : ''} @ node ${ev.node_ids.map((id) => nodeDescriptor(index, id)).join(', ')}`,
-    });
-  }
-
-  const needsHuman = result.status === 'needs-human' || result.status === 'stopped-limit' || result.status === 'error';
-
-  return {
-    criterionId: result.criterion_id,
-    score: result.level ?? C4_CRITERION.levels.map((l) => l.score).sort((a, b) => a - b)[0],
-    reason: result.reason,
-    evidence,
-    source: 'llm',
-    producedBy: `criterion-agent:${result.produced_by}`,
-    needsHuman,
-  };
+/** ตัวห่อเดิมของ C4 — ตัวแปลงจริงอยู่ที่ agentResultToCriterionScore (ใช้กับทุกเกณฑ์) */
+export function c4ResultToCriterionScore(result: CriterionAgentResult, index: NodeIndex): CriterionScore {
+  return agentResultToCriterionScore(result, index, C4_CRITERION);
 }
 
 export type { CriterionAgentResult, CriterionAgentStatus, EvidenceItem };

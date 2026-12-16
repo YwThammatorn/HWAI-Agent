@@ -1,4 +1,6 @@
-import type { NodeIndex } from '../tool/node-index.ts';
+import type { NodeIndex, NodeRecord } from '../tool/node-index.ts';
+import { nodeDescriptor } from '../tool/node-index.ts';
+import type { Criterion, CriterionScore } from '../types.ts';
 import type { AgentTool } from '../tools/index.ts';
 import { CRITERION_AGENT_TOOLS, TOOLS_BY_NAME } from '../tools/index.ts';
 import type { AgentChatMessage, AgentLLM, ToolChoice } from './llm-client.ts';
@@ -394,4 +396,44 @@ export function compactHistory(messages: AgentChatMessage[], limitChars: number)
       if (total <= limitChars) return;
     }
   }
+}
+
+
+// ───────────────────── แปลงผลเข้าเรคคอร์ดคะแนนของระบบ ─────────────────────
+
+/**
+ * แปลง CriterionAgentResult (ของเกณฑ์ใดก็ได้) เป็น CriterionScore ที่ UI/evaluation ใช้
+ * - frameId ของหลักฐาน = frame ของ node แรกที่ validate ผ่าน
+ * - ไม่มี level (หมดงบ/error) → score = ระดับต่ำสุดของเกณฑ์ แต่ needsHuman = true เสมอ
+ */
+export function agentResultToCriterionScore(
+  result: CriterionAgentResult,
+  index: NodeIndex,
+  criterion: Criterion,
+): CriterionScore {
+  const evidence: CriterionScore['evidence'] = [];
+  for (const ev of result.evidence) {
+    const first = ev.node_ids[0];
+    const rec: NodeRecord | undefined = first ? index.nodes.get(first) : undefined;
+    const values = ev.observed_values ? ` = ${ev.observed_values.join(', ')}${ev.unit ? ` ${ev.unit}` : ''}` : '';
+    evidence.push({
+      frameId: rec?.frameId ?? first ?? 'unknown',
+      note: `${ev.property}${values} @ node ${ev.node_ids.map((id) => nodeDescriptor(index, id)).join(', ')}`,
+    });
+  }
+
+  const needsHuman = result.status !== 'completed' || result.level === undefined;
+  const lowest = criterion.levels.map((l) => l.score).sort((a, b) => a - b)[0] ?? 0;
+
+  return {
+    criterionId: result.criterion_id,
+    score: result.level ?? lowest,
+    reason: result.reason,
+    evidence,
+    source: 'llm',
+    producedBy: `criterion-agent:${result.produced_by}`,
+    needsHuman,
+    agentStatus: result.status,
+    evidenceRejected: result.evidence_rejected.map((r) => r.reason),
+  };
 }

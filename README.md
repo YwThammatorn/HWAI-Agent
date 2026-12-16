@@ -25,9 +25,7 @@ GROQ_API_KEY=gsk_... npm run server  # เปิด web UI ที่ http://loca
 
 1. เปิดเบราว์เซอร์ไปที่ `http://localhost:3000`
 2. อัปโหลดไฟล์ **Rubric (.csv)** — ดูรูปแบบด้านล่าง
-3. เพิ่มชิ้นงานด้วยวิธีใดวิธีหนึ่ง:
-   - **อัปโหลดไฟล์** — PDF หรือ .jpg / .png
-   - **Figma Link** — วาง URL ของไฟล์ Figma ที่เปิดเป็น public (ดูรายละเอียดด้านล่าง)
+3. เพิ่มชิ้นงานเป็น **Figma Link** — วาง URL ของไฟล์ Figma ที่เปิดเป็น public และมี `node-id` (ระบบตรวจด้วย criterion agent จาก node tree; ยังไม่รองรับ PDF/รูปภาพ)
 4. กด **เริ่มให้คะแนน**
 5. ดูผลคะแนนรายเกณฑ์ + บันทึกสืบย้อน
 6. (ถ้ามี) อัปdıklarını **Ground Truth (.csv)** แล้วกด **เทียบกับ Ground Truth**

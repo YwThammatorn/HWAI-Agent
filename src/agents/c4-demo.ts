@@ -1,9 +1,10 @@
-import { buildNodeIndex, snapshotFromJsonFile, fetchFigmaSnapshot } from '../tool/node-index.ts';
-import { parseFigmaUrl } from '../tool/figma-api.ts';
-import { localSnapshotFromJsonFile, localSnapshotFromDir, DEFAULT_LOCAL_TREE_DIR } from '../tool/local-snapshot.ts';
+import { buildNodeIndex, snapshotFromJsonFile } from '../tool/node-index.ts';
+import { loadSnapshot } from '../tool/snapshot-loader.ts';
 import { C4_CRITERION, levelToPoints, c4ResultToCriterionScore } from './c4-layout-agent.ts';
 import { runC4LayoutAgent } from './c4-layout-agent.ts';
 import { GroqAgentLLM } from './llm-client.ts';
+import { GuardedAgentLLM } from './guarded-llm.ts';
+import { anonymizeSnapshot } from '../anonymize.ts';
 import type { NodeIndex, FigmaSnapshot } from '../tool/node-index.ts';
 import { nodeDescriptor } from '../tool/node-index.ts';
 
@@ -13,7 +14,8 @@ import { nodeDescriptor } from '../tool/node-index.ts';
  * ════════════════════════════════════════════════════════════════════
  *
  *   node --experimental-strip-types src/agents/c4-demo.ts \
- *       --snapshot materials/node_tree_responses/uxui_final_project_NodeTree.json
+ *       --snapshot materials/node_tree_responses/uxui_final_project_NodeTree.json \
+ *       [--student "6501234:สมชาย ใจดี"]   # ชื่อ/รหัสที่ต้องกันไม่ให้หลุดไปกับ request
  *
  * หรือจาก Figma URL (ต้องมี FIGMA_API_KEY + GROQ_API_KEY):
  *
@@ -65,37 +67,14 @@ async function run(): Promise<void> {
     snapshot = snapshotFromJsonFile(snapshotPath);
     console.log(`📷 โหลด snapshot จากไฟล์: ${snapshotPath}`);
   } else if (figmaUrl) {
-    const parsed = parseFigmaUrl(figmaUrl);
-    if (forcedNodeId) parsed.nodeId = forcedNodeId.replace(/-/g, ':');
-    const apiKey = process.env.FIGMA_API_KEY;
-    const localFile = argValue('--local');
-
-    if (localFile) {
-      // ── โหมดออฟไลน์แบบชี้ไฟล์เอง ──
-      // ต้องใช้คู่กับ --url เพื่อรับ nodeId — ตัด subtree จากไฟล์ local ตาม URL เดิม
-      const offline = localSnapshotFromJsonFile(localFile, parsed);
-      if (!offline) {
-        throw new Error(`ไม่พบ node ${parsed.nodeId} ในไฟล์ ${localFile} (หรือไฟล์ไม่ใช่ response ของ Figma)`);
-      }
-      console.log(`📄 โหมดออฟไลน์ — โหลด subtree ${parsed.nodeId} จากไฟล์ local: ${localFile}`);
-      snapshot = offline;
-    } else if (!apiKey) {
-      throw new Error('ต้องตั้ง FIGMA_API_KEY สำหรับโหมด --url (หรือใส่ --local <path> เพื่อใช้ต้นไม้จากไฟล์ใน materials/node_tree_responses/)');
-    } else {
-      console.log(`🎨 ดึงจาก Figma API: file ${parsed.fileKey}, node ${parsed.nodeId} (fetch ครั้งเดียว)`);
-      try {
-        snapshot = await fetchFigmaSnapshot(apiKey, parsed);
-      } catch (err) {
-        // Figma API ไม่พร้อมใช้ (เช่น 429 quota หมด) — fallback ออฟไลน์จากไฟล์ที่เก็บไว้
-        // เลือกไฟล์ที่มี node-id ตาม URL จริงด้วย ไม่เดาไฟล์จากชื่อ
-        const fallback = localSnapshotFromDir(DEFAULT_LOCAL_TREE_DIR, parsed);
-        if (!fallback) throw err;
-        console.warn(`⚠️ Figma API ตอบผิดพลาด: ${(err as Error).message.split('\n')[0]}`);
-        console.warn(`   → สลับไปโหมดออฟไลน์: subtree ${parsed.nodeId} จาก ${fallback.filePath}`);
-        console.warn(`   → หมายเหตุ: ข้อมูลมาจากไฟล์ที่ดึงก่อนหน้า (origin: file) ไม่ใช่ข้อมูลสด — ควรรันจริงผ่าน Figma API อีกครั้งเมื่อ quota กลับมา`);
-        snapshot = fallback.snapshot;
-      }
-    }
+    const loaded = await loadSnapshot({
+      url: figmaUrl,
+      nodeId: forcedNodeId,
+      apiKey: process.env.FIGMA_API_KEY,
+      localFile: argValue('--local'),
+    });
+    for (const note of loaded.notes) console.warn(`⚠️ ${note}`);
+    snapshot = loaded.snapshot;
   } else {
     console.error('ต้องใส่ --snapshot <path> หรือ --url <figma-url> (ใส่ --local <path> คู่กับ --url เพื่อโหมดออฟไลน์)');
     process.exit(1);
@@ -105,17 +84,28 @@ async function run(): Promise<void> {
   const groqKey = process.env.GROQ_API_KEY;
   if (!groqKey) throw new Error('ต้องตั้ง GROQ_API_KEY (ดู .env.example)');
 
-  const index: NodeIndex = buildNodeIndex(snapshot);
+  // ── ผ่านชั้นถอดตัวตน + guard เดียวกับ agentGrade (web) เพื่อให้สองทางพฤติกรรมตรงกัน ──
+  // ระบุชื่อ/รหัสที่ต้องกันได้ด้วย --student "<id>:<name>" (ใส่ซ้ำได้หลายคน)
+  const students = process.argv.flatMap((a, i) => (a === '--student' && process.argv[i + 1] ? [process.argv[i + 1]] : []))
+    .map((v) => {
+      const [id, ...rest] = v.split(':');
+      return { id: id.trim(), name: rest.join(':').trim(), email: '' };
+    });
+  const { snapshot: safeSnapshot, forbidden } = anonymizeSnapshot(snapshot, { students });
+  console.log(`🔒 ถอดตัวตนแล้ว — กันสตริงต้องห้าม ${forbidden.length} รายการ`);
+  for (const f of forbidden) console.log(`   - ${JSON.stringify(f)}`);
+
+  const index: NodeIndex = buildNodeIndex(safeSnapshot);
   console.log(
     `🗂️  Node Index: ${index.nodes.size} nodes · ${index.frames.length} หน้าจอ · duplicates ${index.duplicates.length}`,
   );
 
   // ── 3. รัน agent ──
-  const llm = new GroqAgentLLM(groqKey, model);
+  const llm = new GuardedAgentLLM(new GroqAgentLLM(groqKey, model), forbidden);
   console.log(`🤖 รัน Criterion Agent C4 (${llm.name}) — ขีดจำกัด ${maxToolCalls} tool calls`);
   const started = Date.now();
 
-  const result = await runC4LayoutAgent(snapshot, llm, { maxToolCalls });
+  const result = await runC4LayoutAgent(safeSnapshot, llm, { maxToolCalls });
 
   // ── 4. พิมพ์ผล ──
   const elapsed = Date.now() - started;

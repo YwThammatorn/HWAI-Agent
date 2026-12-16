@@ -6,6 +6,7 @@ import type { Criterion, Rubric, RuleSpec } from './types.ts';
  * รูปแบบ CSV ที่รองรับ:
  *
  *   criterion_id,criterion_name,weight,max,layer,rule_kind,rule_param,cloIds,level_score,level_label,level_anchor
+ *   (layer, rule_kind, rule_param ไม่ต้องมีก็ได้ — เช่น criterion_id,criterion_name,weight,max,cloIds,level_score,level_label,level_anchor)
  *   C1,ความอ่านออกของตัวอักษร,0.2,3,rule,contrast,4.5,CLO2,0,ไม่ผ่าน,มีข้อความคอนทราสต์ต่ำเกินครึ่ง
  *   C1,ความอ่านออกของตัวอักษร,0.2,3,rule,contrast,4.5,CLO2,1,พอใช้,มีข้อความคอนทราสต์ต่ำบางจุด
  *   C1,ความอ่านออกของตัวอักษร,0.2,3,rule,contrast,4.5,CLO2,2,ดี,เกือบทุกข้อความผ่านเกณฑ์
@@ -33,14 +34,15 @@ type CsvRow = {
   level_anchor: string;
 };
 
+/**
+ * คอลัมน์ที่ต้องมี — layer / rule_kind / rule_param เป็นตัวเลือก
+ * ไม่มีคอลัมน์ layer = ทุกเกณฑ์เป็น 'llm' (ตรวจด้วย agent) · rule_kind/rule_param ใช้เฉพาะ layer = rule
+ */
 const EXPECTED_HEADERS = [
   'criterion_id',
   'criterion_name',
   'weight',
   'max',
-  'layer',
-  'rule_kind',
-  'rule_param',
   'cloIds',
   'level_score',
   'level_label',
@@ -54,15 +56,20 @@ const EXPECTED_HEADERS = [
 const CLO_HEADER_ALIASES = ['cloids', 'clo_ids', 'clos', 'clo', 'clo_id'];
 
 export function parseCsvRubric(csvText: string, assignment = 'Assignment'): Rubric {
-  const lines = csvText.split(/\r?\n/).filter((l) => l.trim() !== '');
-  if (lines.length < 2) {
+  // อ่านทั้งก้อนด้วย parser ที่รู้จักเครื่องหมายคำพูด — anchor ที่ขึ้นบรรทัดใหม่ในเครื่องหมายคำพูด (เช่น จาก Excel) ต้องไม่ถูกตัดเป็นหลายแถว
+  const rows = parseCsvRows(csvText);
+  if (rows.length < 2) {
     throw new Error('CSV rubric ต้องมีอย่างน้อย 1 header row + 1 data row');
   }
 
-  const headers = parseCsvLine(lines[0]);
+  const headers = rows[0];
   validateHeaders(headers);
 
   const headerIdx = Object.fromEntries(headers.map((h, i) => [h.toLowerCase().trim(), i])) as Record<string, number>;
+  const cell = (cols: string[], name: string): string => {
+    const i = headerIdx[name];
+    return i === undefined ? '' : (cols[i] ?? '').trim();
+  };
 
   // หา index ของคอลัมน์ cloIds (รองรับหลายชื่อ)
   const cloColName = Object.keys(headerIdx).find((h) => CLO_HEADER_ALIASES.includes(h));
@@ -74,24 +81,24 @@ export function parseCsvRubric(csvText: string, assignment = 'Assignment'): Rubr
   // รวมแถวที่ criterion_id เดียวกัน
   const criterionMap = new Map<string, { meta: Omit<CsvRow, 'level_score' | 'level_label' | 'level_anchor'>; levels: { score: number; label: string; anchor: string }[] }>();
 
-  for (let i = 1; i < lines.length; i++) {
-    const cols = parseCsvLine(lines[i]);
+  for (let i = 1; i < rows.length; i++) {
+    const cols = rows[i];
     if (cols.length < headers.length) {
-      throw new Error(`แถวที่ ${i + 1} มีคอลัมน์ไม่ครบ (คาด ${headers.length}, ได้ ${cols.length})`);
+      throw new Error(`แถวที่ ${i + 1} มีคอลัมน์ไม่ครบ (คาด ${headers.length}, ได้ ${cols.length}) — ถ้าข้อความมีขึ้นบรรทัดใหม่หรือเครื่องหมายจุลภาค ให้ครอบช่องนั้นด้วยเครื่องหมายคำพูด "..."`);
     }
 
     const row: CsvRow = {
-      criterion_id: cols[headerIdx['criterion_id']].trim(),
-      criterion_name: cols[headerIdx['criterion_name']].trim(),
-      weight: cols[headerIdx['weight']].trim(),
-      max: cols[headerIdx['max']].trim(),
-      layer: cols[headerIdx['layer']].trim(),
-      rule_kind: cols[headerIdx['rule_kind']].trim(),
-      rule_param: cols[headerIdx['rule_param']].trim(),
+      criterion_id: cell(cols, 'criterion_id'),
+      criterion_name: cell(cols, 'criterion_name'),
+      weight: cell(cols, 'weight'),
+      max: cell(cols, 'max'),
+      layer: cell(cols, 'layer') || 'llm',
+      rule_kind: cell(cols, 'rule_kind'),
+      rule_param: cell(cols, 'rule_param'),
       cloIds: (cols[headerIdx.cloIds] || '').trim(),
-      level_score: cols[headerIdx['level_score']].trim(),
-      level_label: cols[headerIdx['level_label']].trim(),
-      level_anchor: cols[headerIdx['level_anchor']].trim(),
+      level_score: cell(cols, 'level_score'),
+      level_label: cell(cols, 'level_label'),
+      level_anchor: cell(cols, 'level_anchor'),
     };
 
     if (!row.criterion_id) throw new Error(`แถวที่ ${i + 1}: criterion_id ว่าง`);
@@ -179,37 +186,49 @@ function parseRuleSpec(kind: string, param: string): RuleSpec {
   }
 }
 
-function parseCsvLine(line: string): string[] {
-  const result: string[] = [];
+/** แยก CSV ทั้งก้อนเป็นแถว/ช่อง — รองรับ "..." ที่มี , หรือขึ้นบรรทัดใหม่ และ "" แทนเครื่องหมายคำพูด */
+function parseCsvRows(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
   let current = '';
   let inQuotes = false;
+  const src = text.replace(/^\uFEFF/, '');
 
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
+  const endRow = () => {
+    row.push(current);
+    current = '';
+    // ข้ามแถวว่าง
+    if (!(row.length === 1 && row[0].trim() === '')) rows.push(row);
+    row = [];
+  };
+
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
     if (inQuotes) {
       if (ch === '"') {
-        if (i + 1 < line.length && line[i + 1] === '"') {
+        if (src[i + 1] === '"') {
           current += '"';
-          i++; // skip escaped quote
+          i++;
         } else {
           inQuotes = false;
         }
       } else {
         current += ch;
       }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(current);
+      current = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && src[i + 1] === '\n') i++;
+      endRow();
     } else {
-      if (ch === '"') {
-        inQuotes = true;
-      } else if (ch === ',') {
-        result.push(current);
-        current = '';
-      } else {
-        current += ch;
-      }
+      current += ch;
     }
   }
-  result.push(current);
-  return result;
+  if (current !== '' || row.length > 0) endRow();
+  return rows;
 }
 
 function validateHeaders(headers: string[]): void {
