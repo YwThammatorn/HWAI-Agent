@@ -3,6 +3,8 @@ import { loadSnapshot } from '../tool/snapshot-loader.ts';
 import { C4_CRITERION, levelToPoints, c4ResultToCriterionScore } from './c4-layout-agent.ts';
 import { runC4LayoutAgent } from './c4-layout-agent.ts';
 import { GroqAgentLLM } from './llm-client.ts';
+import { GuardedAgentLLM } from './guarded-llm.ts';
+import { anonymizeSnapshot } from '../anonymize.ts';
 import type { NodeIndex, FigmaSnapshot } from '../tool/node-index.ts';
 import { nodeDescriptor } from '../tool/node-index.ts';
 
@@ -12,7 +14,8 @@ import { nodeDescriptor } from '../tool/node-index.ts';
  * ════════════════════════════════════════════════════════════════════
  *
  *   node --experimental-strip-types src/agents/c4-demo.ts \
- *       --snapshot materials/node_tree_responses/uxui_final_project_NodeTree.json
+ *       --snapshot materials/node_tree_responses/uxui_final_project_NodeTree.json \
+ *       [--student "6501234:สมชาย ใจดี"]   # ชื่อ/รหัสที่ต้องกันไม่ให้หลุดไปกับ request
  *
  * หรือจาก Figma URL (ต้องมี FIGMA_API_KEY + GROQ_API_KEY):
  *
@@ -81,17 +84,27 @@ async function run(): Promise<void> {
   const groqKey = process.env.GROQ_API_KEY;
   if (!groqKey) throw new Error('ต้องตั้ง GROQ_API_KEY (ดู .env.example)');
 
-  const index: NodeIndex = buildNodeIndex(snapshot);
+  // ── ผ่านชั้นถอดตัวตน + guard เดียวกับ agentGrade (web) เพื่อให้สองทางพฤติกรรมตรงกัน ──
+  // ระบุชื่อ/รหัสที่ต้องกันได้ด้วย --student "<id>:<name>" (ใส่ซ้ำได้หลายคน)
+  const students = process.argv.flatMap((a, i) => (a === '--student' && process.argv[i + 1] ? [process.argv[i + 1]] : []))
+    .map((v) => {
+      const [id, ...rest] = v.split(':');
+      return { id: id.trim(), name: rest.join(':').trim(), email: '' };
+    });
+  const { snapshot: safeSnapshot, forbidden } = anonymizeSnapshot(snapshot, { students });
+  console.log(`🔒 ถอดตัวตนแล้ว — กันสตริงต้องห้าม ${forbidden.length} รายการ`);
+
+  const index: NodeIndex = buildNodeIndex(safeSnapshot);
   console.log(
     `🗂️  Node Index: ${index.nodes.size} nodes · ${index.frames.length} หน้าจอ · duplicates ${index.duplicates.length}`,
   );
 
   // ── 3. รัน agent ──
-  const llm = new GroqAgentLLM(groqKey, model);
+  const llm = new GuardedAgentLLM(new GroqAgentLLM(groqKey, model), forbidden);
   console.log(`🤖 รัน Criterion Agent C4 (${llm.name}) — ขีดจำกัด ${maxToolCalls} tool calls`);
   const started = Date.now();
 
-  const result = await runC4LayoutAgent(snapshot, llm, { maxToolCalls });
+  const result = await runC4LayoutAgent(safeSnapshot, llm, { maxToolCalls });
 
   // ── 4. พิมพ์ผล ──
   const elapsed = Date.now() - started;

@@ -3,7 +3,6 @@ import { GuardedAgentLLM } from './agents/guarded-llm.ts';
 import { agentResultToCriterionScore, runCriterionAgent } from './agents/criterion-agent.ts';
 import type { AgentLLM } from './agents/llm-client.ts';
 import { getAgentFactory } from './agents/registry.ts';
-import { assertMayLeaveFaculty } from './policy.ts';
 import { buildNodeIndex, type FigmaSnapshot } from './tool/node-index.ts';
 import type { CriterionScore, GradingRecord, Rubric, TraceEntry } from './types.ts';
 
@@ -18,6 +17,19 @@ import type { CriterionScore, GradingRecord, Rubric, TraceEntry } from './types.
  *   - ไม่เดาคะแนนของเกณฑ์ที่ยังไม่มี agent → needsHuman ให้อาจารย์ตรวจ
  *   - เกณฑ์ที่ needsHuman ไม่นับในคะแนนรวม (ดู gradedCriteria)
  */
+/**
+ * นโยบาย "ไม่ออกนอกคณะ" ระดับโค้ด — LLM ที่รันในคณะ (vllm) และ mock ผ่านได้เสมอ
+ * ตัวอื่นต้องมีความยินยอมรายชิ้น
+ */
+export function assertMayLeaveFaculty(externalUseConsent: boolean | undefined, llmName: string): void {
+  const stays = llmName.startsWith('vllm') || llmName.startsWith('mock');
+  if (!stays && externalUseConsent !== true) {
+    throw new Error(
+      `ปฏิเสธการส่งออก: ${llmName} ออกนอกคณะ แต่ชิ้นงานนี้ไม่มีความยินยอมรายชิ้น (ดูเอกสาร 01 §4.4.6)`,
+    );
+  }
+}
+
 export type AgentGradeInput = {
   snapshot: FigmaSnapshot;
   rubric: Rubric;

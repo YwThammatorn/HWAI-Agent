@@ -1,9 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { agentGrade } from '../src/agent-grade.ts';
+import { agentGrade, assertMayLeaveFaculty } from '../src/agent-grade.ts';
 import { MockAgentLLM } from '../src/agents/mock-llm.ts';
 import { getAgentFactory } from '../src/agents/registry.ts';
-import { assertMayLeaveFaculty } from '../src/policy.ts';
 import { C4_CRITERION } from '../src/agents/c4-layout-agent.ts';
 import type { Criterion, Rubric } from '../src/types.ts';
 import { makeSnapshot } from './node-index.test.ts';
