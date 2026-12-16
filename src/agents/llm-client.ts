@@ -84,6 +84,33 @@ export class OpenAICompatAgentLLM implements AgentLLM {
     tools: AgentTool[],
     toolChoice: ToolChoice = 'auto',
   ): Promise<LlmTurn> {
+    // tool_use_failed = โมเดลสร้าง tool call ผิดรูป (เช่น ชื่อ tool เพี้ยน "list prostituer_frames")
+    // ลองใหม่ได้ โดยเติมคำเตือนพร้อมรายชื่อ tool ที่ถูกต้องเพื่อเปลี่ยนบริบทที่ทำให้ตอบเพี้ยน
+    let msgs = messages;
+    for (let malformed = 0; ; malformed++) {
+      try {
+        return await this.#chatWithRateLimitRetry(msgs, tools, toolChoice);
+      } catch (err) {
+        if (malformed >= 2 || !(err as Error).message.includes('tool_use_failed')) throw err;
+        console.warn(`  ⚠️ โมเดลเรียก tool ผิดรูป — ลองใหม่ (${malformed + 1}/2)`);
+        msgs = [
+          ...messages,
+          {
+            role: 'user',
+            content:
+              'การเรียก tool ครั้งก่อนผิดรูปแบบ กรุณาเรียกใหม่โดยใช้ชื่อ tool ตรงตัวอักษรจากรายการนี้เท่านั้น: ' +
+              tools.map((t) => t.name).join(', '),
+          },
+        ];
+      }
+    }
+  }
+
+  async #chatWithRateLimitRetry(
+    messages: AgentChatMessage[],
+    tools: AgentTool[],
+    toolChoice: ToolChoice,
+  ): Promise<LlmTurn> {
     // 429 = rate limit ของ tier ฟรี — รอตามเวลาที่ API แจ้งแล้วลองใหม่ได้รอบครั้งคู่
     for (let attempt = 3; ; attempt--) {
       try {
