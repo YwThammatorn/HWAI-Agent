@@ -93,6 +93,7 @@ async function run(): Promise<void> {
     });
   const { snapshot: safeSnapshot, forbidden } = anonymizeSnapshot(snapshot, { students });
   console.log(`🔒 ถอดตัวตนแล้ว — กันสตริงต้องห้าม ${forbidden.length} รายการ`);
+  for (const f of forbidden) console.log(`   - ${JSON.stringify(f)}`);
 
   const index: NodeIndex = buildNodeIndex(safeSnapshot);
   console.log(
