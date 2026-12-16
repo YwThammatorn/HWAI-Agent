@@ -1,4 +1,4 @@
-import type { NodeIndex, NodeRecord } from '../adapter/node-index.ts';
+import type { NodeIndex, NodeRecord } from '../tool/node-index.ts';
 import type { AgentTool } from './tool-types.ts';
 
 /** จำกัดปริมาณข้อมูลที่ไหลเข้าโมเดล — ป้องกัน Agent โหลดทั้งต้นไม้เข้าหน้าต่างบริบท */
