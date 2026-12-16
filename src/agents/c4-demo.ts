@@ -1,6 +1,5 @@
-import { buildNodeIndex, snapshotFromJsonFile, fetchFigmaSnapshot } from '../tool/node-index.ts';
-import { parseFigmaUrl } from '../tool/figma-api.ts';
-import { localSnapshotFromJsonFile, localSnapshotFromDir, DEFAULT_LOCAL_TREE_DIR } from '../tool/local-snapshot.ts';
+import { buildNodeIndex, snapshotFromJsonFile } from '../tool/node-index.ts';
+import { loadSnapshot } from '../tool/snapshot-loader.ts';
 import { C4_CRITERION, levelToPoints, c4ResultToCriterionScore } from './c4-layout-agent.ts';
 import { runC4LayoutAgent } from './c4-layout-agent.ts';
 import { GroqAgentLLM } from './llm-client.ts';
@@ -65,37 +64,14 @@ async function run(): Promise<void> {
     snapshot = snapshotFromJsonFile(snapshotPath);
     console.log(`📷 โหลด snapshot จากไฟล์: ${snapshotPath}`);
   } else if (figmaUrl) {
-    const parsed = parseFigmaUrl(figmaUrl);
-    if (forcedNodeId) parsed.nodeId = forcedNodeId.replace(/-/g, ':');
-    const apiKey = process.env.FIGMA_API_KEY;
-    const localFile = argValue('--local');
-
-    if (localFile) {
-      // ── โหมดออฟไลน์แบบชี้ไฟล์เอง ──
-      // ต้องใช้คู่กับ --url เพื่อรับ nodeId — ตัด subtree จากไฟล์ local ตาม URL เดิม
-      const offline = localSnapshotFromJsonFile(localFile, parsed);
-      if (!offline) {
-        throw new Error(`ไม่พบ node ${parsed.nodeId} ในไฟล์ ${localFile} (หรือไฟล์ไม่ใช่ response ของ Figma)`);
-      }
-      console.log(`📄 โหมดออฟไลน์ — โหลด subtree ${parsed.nodeId} จากไฟล์ local: ${localFile}`);
-      snapshot = offline;
-    } else if (!apiKey) {
-      throw new Error('ต้องตั้ง FIGMA_API_KEY สำหรับโหมด --url (หรือใส่ --local <path> เพื่อใช้ต้นไม้จากไฟล์ใน materials/node_tree_responses/)');
-    } else {
-      console.log(`🎨 ดึงจาก Figma API: file ${parsed.fileKey}, node ${parsed.nodeId} (fetch ครั้งเดียว)`);
-      try {
-        snapshot = await fetchFigmaSnapshot(apiKey, parsed);
-      } catch (err) {
-        // Figma API ไม่พร้อมใช้ (เช่น 429 quota หมด) — fallback ออฟไลน์จากไฟล์ที่เก็บไว้
-        // เลือกไฟล์ที่มี node-id ตาม URL จริงด้วย ไม่เดาไฟล์จากชื่อ
-        const fallback = localSnapshotFromDir(DEFAULT_LOCAL_TREE_DIR, parsed);
-        if (!fallback) throw err;
-        console.warn(`⚠️ Figma API ตอบผิดพลาด: ${(err as Error).message.split('\n')[0]}`);
-        console.warn(`   → สลับไปโหมดออฟไลน์: subtree ${parsed.nodeId} จาก ${fallback.filePath}`);
-        console.warn(`   → หมายเหตุ: ข้อมูลมาจากไฟล์ที่ดึงก่อนหน้า (origin: file) ไม่ใช่ข้อมูลสด — ควรรันจริงผ่าน Figma API อีกครั้งเมื่อ quota กลับมา`);
-        snapshot = fallback.snapshot;
-      }
-    }
+    const loaded = await loadSnapshot({
+      url: figmaUrl,
+      nodeId: forcedNodeId,
+      apiKey: process.env.FIGMA_API_KEY,
+      localFile: argValue('--local'),
+    });
+    for (const note of loaded.notes) console.warn(`⚠️ ${note}`);
+    snapshot = loaded.snapshot;
   } else {
     console.error('ต้องใส่ --snapshot <path> หรือ --url <figma-url> (ใส่ --local <path> คู่กับ --url เพื่อโหมดออฟไลน์)');
     process.exit(1);

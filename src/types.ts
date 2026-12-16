@@ -43,61 +43,6 @@ export type Rubric = {
   criteria: Criterion[];
 };
 
-// ───────────────────────── ชิ้นงานที่ส่ง ─────────────────────────
-
-export type Frame = {
-  id: string;
-  name: string;
-  /** พิกัดบนผืนผ้าใบ ใช้ชี้ตำแหน่งหลักฐานกลับไปที่หน้าจอตรวจ */
-  bbox: { x: number; y: number; w: number; h: number };
-  texts: TextNode[];
-};
-
-export type TextNode = {
-  content: string;
-  fontSizePt: number;
-  /** สีตัวอักษร / สีพื้นหลัง เป็น hex เช่น '#767676' */
-  color: string;
-  background: string;
-};
-
-export type RenderedImage = {
-  frameId: string;
-  mediaType: 'image/png' | 'image/jpeg';
-  /** ภาพที่ export มาแล้ว เข้ารหัส base64 — ก้อนนี้แหละที่เดินทางไปหาโมเดล */
-  dataBase64: string;
-};
-
-/**
- * ชิ้นงานดิบตามที่ระบบเก็บไว้ — มีข้อมูลระบุตัวตนครบ
- * ก้อนนี้ห้ามเข้าใกล้ prompt ทุกกรณี ต้องผ่าน anonymize() ก่อนเสมอ
- */
-export type Submission = {
-  submissionId: string;
-  /** ข้อมูลนักศึกษาคนแรก/ผู้รับผิดชอบ — เพื่อ backward compatibility */
-  student: { id: string; name: string; email: string };
-  /** สมาชิกทั้งหมดในกลุ่ม (ถ้างานเดี่ยว จะมีแค่ 1 คน ตรงกับ student) */
-  students: { id: string; name: string; email: string }[];
-  groupName: string;
-  fileName: string;
-  /** ชื่อโฟลเดอร์ที่ติดมากับไฟล์ Figma โดยเจ้าของไม่รู้ตัว (เจอจริงตอนตรวจลิงก์ใน ticket 07) */
-  folderName: string;
-  figma: { fileKey: string; frames: Frame[] };
-  images: RenderedImage[];
-  /**
-   * ชิ้นงานนี้ได้รับความยินยอมรายชิ้นให้ส่งออกนอกคณะหรือยัง
-   * ค่าปริยายคือ false และ ApiJudge จะปฏิเสธถ้าไม่ใช่ true (ดู judge.ts)
-   */
-  externalUseConsent?: boolean;
-};
-
-/** ชิ้นงานหลังถอดตัวตน — เป็นชนิดคนละตัวโดยตั้งใจ เพื่อให้ตัวตรวจชนิดจับพลาดให้ */
-export type AnonymizedSubmission = {
-  alias: string;
-  frames: { id: string; name: string; bbox: Frame['bbox']; texts: TextNode[] }[];
-  images: RenderedImage[];
-};
-
 // ───────────────────────── ผลการตรวจ ─────────────────────────
 
 export type Evidence = {
@@ -115,6 +60,12 @@ export type CriterionScore = {
   source: 'rule' | 'llm' | 'instructor';
   /** ชื่อโมเดล/กฎที่ใช้ เก็บไว้เพื่อให้รู้ว่าคะแนนนี้มาจากระบบเวอร์ชันไหน */
   producedBy: string;
+  /** agent ตรวจไม่ได้/หลักฐานไม่พอ/ยังไม่มี agent ของเกณฑ์นี้ → ต้องให้อาจารย์ตรวจเอง (ไม่นับในคะแนนรวม) */
+  needsHuman?: boolean;
+  /** สถานะจาก criterion agent เช่น completed / needs-human / stopped-limit / error / no-agent */
+  agentStatus?: string;
+  /** จำนวนหลักฐานที่ถูกตัดทิ้งเพราะ validate ไม่ผ่าน — เก็บไว้ audit */
+  evidenceRejected?: string[];
 };
 
 export type TraceEntry = {
@@ -139,9 +90,8 @@ export type GradingRecord = {
   /** ยังไม่ใช่คะแนนที่นักศึกษาเห็น — ต้องผ่านการยืนยันของอาจารย์ก่อน */
   status: 'awaiting-instructor';
   trace: TraceEntry[];
-  /** ผลลัพธ์จากเครื่องมือ (OCR text, PDF text) */
-  toolOutputs?: {
-    ocrText?: string;
-    pdfText?: string;
-  };
+  /** บันทึกการเรียก tool ของ agent ทุกเกณฑ์ — ใช้สืบย้อนว่าคะแนนมาจากหลักฐานอะไร */
+  toolCalls?: { criterionId: string; tool: string; args: Record<string, unknown>; resultChars: number; at: string }[];
+  /** จำนวนเกณฑ์ที่ agent ให้คะแนนได้ / ทั้งหมด — weightedTotal คิดจากเกณฑ์ที่ให้คะแนนได้เท่านั้น */
+  gradedCriteria?: { graded: number; total: number };
 };

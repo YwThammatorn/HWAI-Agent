@@ -613,7 +613,7 @@
 <body>
   <div class="container">
     <h1>🎓 HWAI Grading Agent</h1>
-    <p class="subtitle">อัปโหลด rubric (.csv) แล้วเพิ่มชิ้นงานทีละตัว — รองรับทั้งงานเดี่ยว/กลุ่ม, ไฟล์ PDF/Image, และ Figma Link</p>
+    <p class="subtitle">อัปโหลด rubric (.csv) แล้วเพิ่มชิ้นงานทีละตัว — รองรับทั้งงานเดี่ยว/กลุ่ม — ตรวจจาก Figma Link ด้วย AI Agent</p>
 
     <!-- Rubric Section -->
     <div class="rubric-section">
@@ -809,19 +809,6 @@
       return rubric.criteria.reduce((sum, c) => sum + (c.max || 0), 0);
     }
 
-    function calcContextWindowPct(tokens, contextWindow) {
-      const ctx = contextWindow || 131072;
-      return (tokens / ctx * 100).toFixed(1);
-    }
-
-    // ตัดก้อน base64 ของภาพออกจาก request body ก่อนแสดง — ไม่งั้นหน้าจอล้นด้วยข้อมูลรูป
-    function formatRequestBody(body) {
-      const json = JSON.stringify(body, null, 2);
-      return json
-        .replace(/data:(image\/[a-z0-9+.-]+);base64,[A-Za-z0-9+/=]+/g, (m, mt) => `data:${mt};base64,<ข้อมูลรูป base64 ยาว ${m.length.toLocaleString()} ตัวอักษร — ตัดออก>`)
-        .replace(/"([A-Za-z0-9+/]{200,}={0,2})"/g, (m, b64) => `"<base64 ยาว ${b64.length.toLocaleString()} ตัวอักษร — ตัดออก>"`);
-    }
-
     // ── Rubric ──
     document.getElementById('rubricInput').addEventListener('change', (e) => {
       const file = e.target.files[0];
@@ -904,8 +891,6 @@
         mode: 'single', // 'single' or 'group'
         groupName: '',
         students: [{ studentId: '', studentName: '', studentEmail: '' }],
-        file: null, base64: null, type: null, fileName: null, mediaType: null,
-        fileInputMode: 'file', // 'file' or 'figma'
         figmaUrl: null,
       });
       renderSubmissions();
@@ -963,10 +948,6 @@
       }
 
       container.innerHTML = submissions.map((s, idx) => {
-        const hasFile = s.base64 !== null;
-        const fileBtnClass = hasFile ? 'submission-file-btn has-file' : 'submission-file-btn';
-        const fileBtnText = hasFile ? `✓ ${esc(s.fileName)}` : '📎 เลือกไฟล์';
-
         const singleActive = s.mode === 'single' ? 'active' : '';
         const groupActive = s.mode === 'group' ? 'active' : '';
 
@@ -1049,65 +1030,16 @@
             </div>
             ${studentFields}
             <div class="submission-file-section">
-              <div class="file-mode-toggle">
-                <button class="mode-toggle-btn ${s.fileInputMode === 'file' ? 'active' : ''}" onclick="switchFileMode(${s.id}, 'file')">📎 อัปโหลดไฟล์</button>
-                <button class="mode-toggle-btn ${s.fileInputMode === 'figma' ? 'active' : ''}" onclick="switchFileMode(${s.id}, 'figma')">🔗 Figma Link</button>
+              <div class="figma-url-input">
+                <input type="url" placeholder="https://www.figma.com/design/...?node-id=X-Y"
+                  value="${ea(s.figmaUrl || '')}"
+                  oninput="updateFigmaUrl(${s.id}, this.value)"
+                  style="flex:1;padding:0.55rem 0.7rem;background:#0f172a;border:1px solid #334155;border-radius:8px;color:#e2e8f0;font-size:0.85rem;" />
+                ${s.figmaUrl ? `<span style="color:#22c55e;font-size:0.85rem;">✓ พร้อมดึงข้อมูล</span>` : ''}
               </div>
-              ${s.fileInputMode === 'file' ? `
-                <div class="submission-file">
-                  <label class="${fileBtnClass}" for="fileInput-${s.id}">${fileBtnText}</label>
-                  <input type="file" id="fileInput-${s.id}" accept=".pdf,.jpg,.jpeg,.png"
-                    style="display:none" onchange="handleFileSelect(${s.id}, this)" />
-                  ${hasFile ? `<span class="submission-file-name">${esc(s.fileName)}</span>
-                    <button class="submission-file-remove" onclick="removeFile(${s.id})">×</button>` : ''}
-                </div>` : `
-                <div class="figma-url-input">
-                  <input type="url" placeholder="https://www.figma.com/design/..."
-                    value="${ea(s.figmaUrl || '')}"
-                    oninput="updateFigmaUrl(${s.id}, this.value)"
-                    style="flex:1;padding:0.55rem 0.7rem;background:#0f172a;border:1px solid #334155;border-radius:8px;color:#e2e8f0;font-size:0.85rem;" />
-                  ${s.figmaUrl ? `<span style="color:#22c55e;font-size:0.85rem;">✓ พร้อมดึงข้อมูล</span>` : ''}
-                </div>`}
             </div>
           </div>`;
       }).join('');
-    }
-
-    function handleFileSelect(id, input) {
-      const file = input.files[0];
-      if (!file) return;
-      const ext = file.name.split('.').pop().toLowerCase();
-      const isPdf = ext === 'pdf';
-      const isImage = ['jpg', 'jpeg', 'png'].includes(ext);
-      if (!isPdf && !isImage) { alert('กรุณาเลือกไฟล์ PDF หรือ JPG/PNG เท่านั้น'); input.value = ''; return; }
-
-      const reader = new FileReader();
-      reader.onload = () => {
-        const base64 = reader.result.split(',')[1];
-        const mimeMap = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', pdf: 'application/pdf' };
-        const sub = submissions.find(s => s.id === id);
-        if (sub) {
-          sub.file = file; sub.base64 = base64;
-          sub.type = isPdf ? 'pdf' : 'image';
-          sub.fileName = file.name;
-          sub.mediaType = mimeMap[ext] || 'image/jpeg';
-        }
-        renderSubmissions(); checkReady();
-      };
-      reader.readAsDataURL(file);
-    }
-
-    function removeFile(id) {
-      const sub = submissions.find(s => s.id === id);
-      if (sub) { sub.file = null; sub.base64 = null; sub.type = null; sub.fileName = null; sub.mediaType = null; }
-      renderSubmissions(); checkReady();
-    }
-
-    function switchFileMode(id, mode) {
-      const sub = submissions.find(s => s.id === id);
-      if (!sub) return;
-      sub.fileInputMode = mode;
-      renderSubmissions();
     }
 
     function updateFigmaUrl(id, value) {
@@ -1118,7 +1050,7 @@
 
     function checkReady() {
       const hasRubric = rubricCsv !== null;
-      const hasAtLeastOne = submissions.some(s => s.base64 !== null || s.figmaUrl);
+      const hasAtLeastOne = submissions.some(s => s.figmaUrl);
       const hasGroundTruth = groundTruthCsv !== null;
       document.getElementById('gradeBtn').disabled = !(hasRubric && hasAtLeastOne);
       document.getElementById('evalBtn').disabled = !(hasRubric && hasGroundTruth && lastGradingData);
@@ -1132,7 +1064,7 @@
       btn.disabled = true; btn.textContent = '⏳ กำลังให้คะแนน...';
       results.classList.remove('visible');
 
-      const totalDocs = submissions.filter(s => s.base64 || s.figmaUrl).length;
+      const totalDocs = submissions.filter(s => s.figmaUrl).length;
       status.className = 'status loading';
       status.innerHTML = `<span class="spinner"></span> กำลังวิเคราะห์ ${totalDocs} ชิ้นงาน...`;
 
@@ -1142,7 +1074,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             rubricCsv,
-            submissions: submissions.filter(s => s.base64 || s.figmaUrl).map(s => {
+            submissions: submissions.filter(s => s.figmaUrl).map(s => {
               const base = {
                 mode: s.mode,
                 groupName: s.groupName,
@@ -1150,16 +1082,7 @@
                   id: m.studentId, name: m.studentName, email: m.studentEmail,
                 })),
               };
-              if (s.figmaUrl) {
-                return { ...base, figmaLink: { type: 'figma', url: s.figmaUrl } };
-              }
-              return {
-                ...base,
-                doc: {
-                  base64: s.base64, fileName: s.fileName,
-                  type: s.type, mediaType: s.mediaType,
-                },
-              };
+              return { ...base, figmaLink: { type: 'figma', url: s.figmaUrl } };
             }),
           }),
         });
@@ -1215,66 +1138,18 @@
     }
 
     function renderSingleResult(result, rubric) {
-      const { record, fileInfo, promptDetails, requestBody } = result;
+      const { record, fileInfo } = result;
       const rubricMax = calcRubricMax(rubric);
       const total = (record.weightedTotal * rubricMax).toFixed(1);
       let html = `<div class="result-card"><h2>📊 ผลการให้คะแนน</h2>
         <div class="total-score"><div class="number">${total} / ${rubricMax}</div>
         <div class="label">คะแนนรวมถ่วงน้ำหนัก</div></div></div>`;
 
-      // Prompt Details
-      if (promptDetails && promptDetails.text) {
-        const pct = calcContextWindowPct(promptDetails.tokens, promptDetails.contextWindow);
-        const uid = 'prompt_' + Date.now();
-        html += `<div class="result-card"><h2>📝 Prompt Details</h2>
-          <div style="display:flex;gap:1.5rem;align-items:center;margin-bottom:0.5rem;">
-            <span style="font-size:0.85rem;color:#94a3b8;">Tokens: <strong style="color:#3b82f6;">${promptDetails.tokens.toLocaleString()}</strong></span>
-            <span style="font-size:0.85rem;color:#94a3b8;">Context Window: <strong style="color:#3b82f6;">${pct}%</strong> <span style="color:#64748b;">(${(promptDetails.contextWindow || 131072).toLocaleString()} tokens)</span></span>
-          </div>
-          <div class="prompt-details">
-            <div class="prompt-details-header" onclick="document.getElementById('${uid}').classList.toggle('open'); this.classList.toggle('open')">
-              <span class="arrow">▶</span> ดู prompt ที่ส่งให้ LLM
-            </div>
-            <div class="prompt-details-body" id="${uid}"><pre>${esc(promptDetails.text)}</pre></div>
-          </div></div>`;
-      }
-
-      // Request Body — ตัวที่ buildRequestBody() จะส่งจริงให้ผู้ให้บริการโมเดล
-      if (requestBody && requestBody.body) {
-        const reqUid = 'reqbody_' + Date.now();
-        html += `<div class="result-card"><h2>📤 Request Body</h2>
-          <div style="margin-bottom:0.5rem;">
-            <span style="font-size:0.85rem;color:#94a3b8;">Judge: <strong style="color:#3b82f6;">${esc(requestBody.model)}</strong></span>
-          </div>
-          <div class="prompt-details">
-            <div class="prompt-details-header" onclick="document.getElementById('${reqUid}').classList.toggle('open'); this.classList.toggle('open')">
-              <span class="arrow">▶</span> ดู request body ที่ส่งให้โมเดล
-            </div>
-            <div class="prompt-details-body" id="${reqUid}"><pre>${esc(formatRequestBody(requestBody.body))}</pre></div>
-          </div></div>`;
-      }
-
       if (fileInfo) {
-        const title = fileInfo.type === 'pdf' ? '📄 ข้อมูลจาก PDF' : '🖼️ ข้อมูลจากไฟล์ภาพ';
-        html += `<div class="result-card"><h2>${title}</h2><div class="pdf-pages">
-          ${fileInfo.pages.map(p => `<div class="pdf-page"><span class="pdf-page-id">${p.id}</span> — ${esc(p.name)}
-            <div class="pdf-page-text">${esc(p.textPreview)}${p.textPreview.length >= 200 ? '...' : ''}</div></div>`).join('')}
+        html += `<div class="result-card"><h2>🎨 หน้าจอที่พบใน Figma (${fileInfo.pageCount})</h2><div class="pdf-pages">
+          ${fileInfo.pages.map(p => `<div class="pdf-page"><span class="pdf-page-id">${esc(p.id)}</span> — ${esc(p.name)}
+            <div class="pdf-page-text">${esc(p.textPreview)}</div></div>`).join('')}
         </div></div>`;
-
-        // Tool outputs — show full OCR/PDF text
-        const toolTexts = fileInfo.pages.map(p => p.textPreview).filter(t => t && t !== '(ไม่มีข้อความ)');
-        if (toolTexts.length > 0) {
-          const toolType = fileInfo.type === 'pdf' ? 'PDF' : 'OCR';
-          const fullText = fileInfo.pages.map(p => `[${p.id}] ${p.name}\n${p.textPreview}`).join('\n\n');
-          const toolUid = 'tool_' + Date.now();
-          html += `<div class="result-card"><h2>🔧 Tool Output (${toolType})</h2>
-            <div class="prompt-details">
-              <div class="prompt-details-header" onclick="document.getElementById('${toolUid}').classList.toggle('open'); this.classList.toggle('open')">
-                <span class="arrow">▶</span> ดูข้อความที่ถอดได้จาก ${toolType}
-              </div>
-              <div class="prompt-details-body" id="${toolUid}"><pre>${esc(fullText)}</pre></div>
-            </div></div>`;
-        }
       }
 
       html += `<div class="result-card"><h2>📝 คะแนนรายเกณฑ์</h2>
@@ -1285,7 +1160,9 @@
           const color = pct >= 80 ? '#22c55e' : pct >= 50 ? '#f59e0b' : '#ef4444';
           const srcCls = s.source === 'rule' ? 'source-rule' : 'source-llm';
           return `<tr><td><strong>${s.criterionId}</strong> — ${c?.name || s.criterionId}
-            <ul class="evidence-list">${s.evidence.map(e => `<li><strong>${e.frameId}</strong>: ${esc(e.note)}</li>`).join('')}</ul></td>
+            ${s.needsHuman ? `<div style="color:#f59e0b;font-size:0.8rem;margin-top:0.25rem;">⚠️ ต้องให้อาจารย์ตรวจ (${esc(s.agentStatus || 'needs-human')}) — ไม่นับในคะแนนรวม</div>` : ''}
+            <ul class="evidence-list">${s.evidence.map(e => `<li><strong>${e.frameId}</strong>: ${esc(e.note)}</li>`).join('')}</ul>
+            ${(s.evidenceRejected && s.evidenceRejected.length) ? `<div style="color:#64748b;font-size:0.78rem;">หลักฐานที่ถูกตัด (validate ไม่ผ่าน): ${s.evidenceRejected.length} รายการ</div>` : ''}</td>
             <td><strong>${s.score}</strong> / ${max}<div class="score-bar"><div class="score-bar-fill" style="width:${pct}%;background:${color}"></div></div></td>
             <td><span class="source-badge ${srcCls}">${s.source}</span></td>
             <td style="color:#94a3b8;font-size:0.85rem">${esc(s.reason)}</td></tr>`;
@@ -1295,6 +1172,18 @@
         ${record.trace.map(t => `<div class="trace-item"><span class="trace-time">${new Date(t.at).toLocaleTimeString('th-TH')}</span>
           <span class="trace-step">${t.step}</span><span class="trace-detail">${esc(t.detail)}</span></div>`).join('')}
       </div></div>`;
+
+      // Tool-call trace ของ agent
+      if (record.toolCalls && record.toolCalls.length > 0) {
+        const tcUid = 'toolcalls_' + Date.now();
+        html += `<div class="result-card"><h2>🛠️ Tool Calls ของ Agent (${record.toolCalls.length})</h2>
+          <div class="prompt-details">
+            <div class="prompt-details-header" onclick="document.getElementById('${tcUid}').classList.toggle('open'); this.classList.toggle('open')">
+              <span class="arrow">▶</span> ดูลำดับการเรียก tool
+            </div>
+            <div class="prompt-details-body" id="${tcUid}"><pre>${esc(record.toolCalls.map((t, i) => `${i + 1}. [${t.criterionId}] ${t.tool} ${JSON.stringify(t.args)} (${t.resultChars} ตัวอักษร)`).join('\n'))}</pre></div>
+          </div></div>`;
+      }
       return html;
     }
 

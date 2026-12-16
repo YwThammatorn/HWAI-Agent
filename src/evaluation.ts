@@ -116,6 +116,8 @@ export function evaluateGrading(
       );
 
       if (!gtEntry) continue;
+      // เกณฑ์ที่ agent ตรวจไม่ได้ (needsHuman) ไม่มีคะแนนจริง — ไม่นำมาเทียบกับ ground truth
+      if (score.needsHuman) continue;
 
       const criterion = rubric.criteria.find((c) => c.id === score.criterionId);
       const maxScore = criterion?.max || 4;

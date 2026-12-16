@@ -5,14 +5,10 @@ import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
 
 import { parseCsvRubric } from './rubric.ts';
-import { pdfToSubmission } from './tool/pdf-reader.ts';
-import { ocrImage } from './tool/ocr.ts';
-import { parseFigmaUrl, fetchFigmaData, figmaToSubmission } from './tool/figma-api.ts';
-import { GroqJudge, estimateTokens } from './model.ts';
-import { grade } from './grade.ts';
-import { MockJudge, type Judge } from './judge.ts';
-import { anonymize } from './anonymize.ts';
-import { buildPrompt } from './prompt.ts';
+import { loadSnapshot } from './tool/snapshot-loader.ts';
+import { GroqAgentLLM, type AgentLLM } from './agents/llm-client.ts';
+import { MockAgentLLM } from './agents/mock-llm.ts';
+import { agentGrade } from './agent-grade.ts';
 import { parseGroundTruthCsv, type GroundTruthData } from './ground-truth.ts';
 import { evaluateGrading, exportEvaluationToCSV, exportDetailedCSV, type EvaluationResult } from './evaluation.ts';
 
@@ -96,13 +92,6 @@ type StudentInfo = {
   email: string;
 };
 
-type DocUpload = {
-  base64: string;
-  fileName: string;
-  type: 'pdf' | 'image';
-  mediaType: string;
-};
-
 type FigmaLinkUpload = {
   type: 'figma';
   url: string;
@@ -112,7 +101,6 @@ type SubmissionInput = {
   mode?: 'single' | 'group';
   groupName?: string;
   students?: { id?: string; name?: string; email?: string }[];
-  doc?: DocUpload;
   figmaLink?: FigmaLinkUpload;
 };
 
@@ -233,10 +221,10 @@ async function handleGrade(req: IncomingMessage, res: ServerResponse) {
     return;
   }
 
-  // 2. เลือก judge
-  let judge;
+  // 2. เลือก LLM ของ agent
+  let llm: AgentLLM;
   if (useMock) {
-    judge = new MockJudge();
+    llm = new MockAgentLLM();
   } else {
     const apiKey = process.env.GROQ_API_KEY;
     if (!apiKey) {
@@ -245,20 +233,19 @@ async function handleGrade(req: IncomingMessage, res: ServerResponse) {
       });
       return;
     }
-    judge = new GroqJudge(apiKey);
+    llm = new GroqAgentLLM(apiKey, process.env.AGENT_MODEL || undefined);
   }
+  const maxToolCalls = Number(process.env.AGENT_MAX_TOOL_CALLS) || undefined;
 
-  // 3. ประมวลผลทีละชิ้นงาน → grade ทีละตัว
+  // 3. ตรวจทีละชิ้นงาน (รับเฉพาะ Figma link — agent อ่านจาก node tree)
   const results: {
     record: unknown;
-    fileInfo: { type: string; fileName: string; pageCount: number; hasImage: boolean; pages: { id: string; name: string; textPreview: string }[] };
+    fileInfo: { type: 'figma'; fileName: string; pageCount: number; pages: { id: string; name: string; textPreview: string }[] };
     fileName: string;
-    requestBody?: { model: string; body: object } | null;
   }[] = [];
   const errors: { fileName: string; error: string }[] = [];
 
   for (const item of submissions) {
-    // Students — แต่ละชิ้นงานมีรายชื่อสมาชิกของตัวเอง
     const students: StudentInfo[] = (item.students && item.students.length > 0)
       ? item.students.map(m => ({
           id: m.id || 'unknown',
@@ -268,160 +255,55 @@ async function handleGrade(req: IncomingMessage, res: ServerResponse) {
       : [{ id: 'unknown', name: 'Unknown Student', email: 'unknown@upload.local' }];
 
     const groupName = item.groupName || (item.mode === 'group' ? 'Unknown Group' : '');
+    const label = item.figmaLink?.url || 'unknown';
 
-    // ประกอบ Submission
     try {
-      let submission;
-      let docLabel: string;
-
-      if (item.figmaLink?.type === 'figma' && item.figmaLink.url) {
-        // ── Figma URL mode ──
-        const apiKey = process.env.FIGMA_API_KEY;
-        if (!apiKey) {
-          throw new Error('ยังไม่ได้ตั้ง FIGMA_API_KEY environment variable — กรุณาตั้งค่าก่อนใช้งาน Figma link');
-        }
-        const parsed = parseFigmaUrl(item.figmaLink.url);
-        const figmaData = await fetchFigmaData(apiKey, parsed);
-        submission = await figmaToSubmission(figmaData, students);
-        docLabel = `figma:${parsed.fileName}`;
-      } else if (item.doc) {
-        // ── File upload mode ──
-        const { doc } = item;
-        if (doc.type === 'pdf') {
-          const pdfBuffer = Buffer.from(doc.base64, 'base64');
-          submission = await pdfToSubmission(pdfBuffer, doc.fileName || 'upload.pdf', students);
-        } else {
-          submission = await imageToSubmission(doc.base64, doc.fileName || 'upload.jpg', doc.mediaType || 'image/jpeg', students);
-        }
-        submission.student = students[0];
-        submission.students = students;
-        submission.groupName = groupName;
-        docLabel = doc.fileName;
-      } else {
-        throw new Error('ไม่มีไฟล์หรือ Figma link — กรุณาเพิ่มไฟล์หรือ Figma URL');
+      if (item.figmaLink?.type !== 'figma' || !item.figmaLink.url) {
+        throw new Error('รองรับเฉพาะ Figma link — กรุณาใส่ Figma URL (ที่มี node-id)');
       }
 
-      // Grade
-      const record = await grade(submission, rubric, judge);
+      const { snapshot, notes } = await loadSnapshot({
+        url: item.figmaLink.url,
+        apiKey: process.env.FIGMA_API_KEY,
+      });
 
-      // Build prompt for display (same as grade() does internally)
-      const { anonymized: promptAnon, forbidden: promptForbidden } = anonymize(submission);
-      const promptDisplay = buildPrompt(rubric, promptAnon, promptForbidden);
-      const promptText = promptDisplay.system + '\n\n' + promptDisplay.instruction;
-      const promptTokens = estimateTokens(promptText);
-      const contextWindow = (judge as GroqJudge).getContextWindow?.() || 131072;
-
-      // Build request body for display (same as judge.score() does internally)
-      // buildRequestBody ประกอบได้โดยไม่ต้องยิง API จริง — judge ไหนไม่รองรับจะได้ null
-      const requestBodyBuilder = (judge as Judge).buildRequestBody;
-      const requestBody = requestBodyBuilder
-        ? { model: judge.name, body: requestBodyBuilder.call(judge, promptDisplay) }
-        : null;
-
-      // File info สำหรับ UI
-      const fileInfo = {
-        type: submission.figma.fileKey ? 'figma' : (item.doc?.type || 'pdf'),
-        fileName: docLabel,
-        pageCount: submission.figma.frames.length,
-        hasImage: submission.images.length > 0,
-        pages: submission.figma.frames.map((f) => ({
-          id: f.id,
-          name: f.name,
-          textPreview: f.texts[0]?.content.slice(0, 200) || '(ไม่มีข้อความ)',
-        })),
-      };
+      const { record, frames } = await agentGrade({
+        snapshot,
+        rubric,
+        llm,
+        identity: { students, groupName },
+        // ตั้งค่าความยินยอมรายชิ้นไว้ที่นี่เหมือนท่อเดิม (Figma ที่เปิด public)
+        externalUseConsent: true,
+        loadNotes: notes,
+        maxToolCalls,
+      });
 
       results.push({
         record,
-        fileInfo,
-        promptDetails: { text: promptText, tokens: promptTokens, contextWindow },
-        requestBody,
-        fileName: docLabel,
+        fileInfo: {
+          type: 'figma',
+          fileName: snapshot.fileName,
+          pageCount: frames.length,
+          pages: frames.map((f) => ({ id: f.id, name: f.name, textPreview: f.size ?? '' })),
+        },
+        fileName: snapshot.fileName,
       });
-      const label = students.length > 1 ? `${students.length} คน` : students[0].name;
-      console.log(`  ✅ ${docLabel} (${label}) — ให้คะแนนเสร็จ`);
+      const who = students.length > 1 ? `${students.length} คน` : students[0].name;
+      console.log(`  ✅ figma:${snapshot.fileName} (${who}) — ให้คะแนนเสร็จ`);
     } catch (err) {
-      const errorLabel = item.figmaLink?.url || item.doc?.fileName || 'unknown';
-      errors.push({ fileName: errorLabel, error: (err as Error).message });
-      console.error(`  ❌ ${errorLabel} — ${(err as Error).message}`);
+      errors.push({ fileName: label, error: (err as Error).message });
+      console.error(`  ❌ ${label} — ${(err as Error).message}`);
     }
   }
 
   if (results.length === 0 && errors.length > 0) {
     json(res, 400, {
-      error: `ไม่สามารถให้คะแนนไฟล์ใดเลย: ${errors.map(e => `${e.fileName}: ${e.error}`).join('; ')}`,
+      error: `ไม่สามารถให้คะแนนชิ้นงานใดเลย: ${errors.map(e => `${e.fileName}: ${e.error}`).join('; ')}`,
     });
     return;
   }
 
   json(res, 200, { results, rubric, errors: errors.length > 0 ? errors : undefined });
-}
-
-/**
- * แปลงไฟล์ภาพ (JPG/PNG) เป็น Submission
- * ภาพจะถูก encode เป็น base64 แล้วแนบใน GradingPrompt.images
- */
-async function imageToSubmission(
-  imgBase64: string,
-  fileName: string,
-  mediaType: string,
-  students: StudentInfo[],
-) {
-  // ตรวจ media type
-  const validTypes = ['image/jpeg', 'image/png'];
-  if (!validTypes.includes(mediaType)) {
-    throw new Error(`ไม่รองรับไฟล์ประเภท ${mediaType} — รองรับเฉพาะ JPG, PNG`);
-  }
-
-  // ตรวจว่า base64 ถูกต้อง
-  try {
-    Buffer.from(imgBase64, 'base64');
-  } catch {
-    throw new Error('Base64 string ไม่ถูกต้อง');
-  }
-
-  // OCR — ถอดข้อความจากภาพ
-  let ocrText = '';
-  try {
-    const ocr = await ocrImage(imgBase64, mediaType);
-    ocrText = ocr.text;
-    console.log(`  🔍 OCR ถอดข้อความสำเร็จ (${ocr.confidence.toFixed(1)}% confidence, ${ocr.durationMs}ms)`);
-  } catch (err) {
-    console.warn(`  ⚠️ OCR ล้มเหลว: ${(err as Error).message} — ใช้ภาพล้วน`);
-  }
-
-  // สร้าง TextNode จาก OCR text
-  const texts = ocrText
-    ? [{
-        content: ocrText,
-        fontSizePt: 12,
-        color: '#000000',
-        background: '#ffffff',
-      }]
-    : [];
-
-  return {
-    submissionId: `img-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    student: students[0],
-    students,
-    fileName,
-    folderName: '',
-    figma: {
-      fileKey: '',
-      frames: [{
-        id: 'image-1',
-        name: fileName,
-        bbox: { x: 0, y: 0, w: 800, h: 600 },
-        texts,
-      }],
-    },
-    images: [{
-      frameId: 'image-1',
-      mediaType: mediaType as 'image/jpeg',
-      dataBase64: imgBase64,
-    }],
-    externalUseConsent: true,
-  };
 }
 
 // ══════════════════════════════════════════════════════════════════
