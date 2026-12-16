@@ -1,4 +1,4 @@
-import type { NodeIndex } from '../tool/node-index.ts';
+import type { NodeIndex } from '../adapter/node-index.ts';
 import type { AgentTool } from './tool-types.ts';
 import { serializeNode } from './search-nodes.ts';
 
