@@ -319,16 +319,3 @@ function parseWideFormat(
     criterionIds: [...criterionIds].sort(),
   };
 }
-
-/**
- * ดึงคะแนน ground truth สำหรับ submission + criterion เฉพาะ
- */
-export function getGroundTruthScore(
-  gt: GroundTruthData,
-  submissionId: string,
-  criterionId: string,
-): GroundTruthEntry | undefined {
-  return gt.entries.find(
-    (e) => e.submissionId === submissionId && e.criterionId === criterionId,
-  );
-}
