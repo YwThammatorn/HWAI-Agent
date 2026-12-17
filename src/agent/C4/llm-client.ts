@@ -119,7 +119,7 @@ export class OpenAICompatAgentLLM implements AgentLLM {
         const waitSec = parseRateLimitWait((err as Error).message);
         if (attempt <= 1 || waitSec === null) throw err;
         console.warn(
-          `  ⏳ 429 rate limit — รอ ${Math.ceil(waitSec)} วินาที แล้วลองใหม่ (เหลือ ${attempt - 1} ครั้ง)`,
+          `  ⏳ 429 rate limit (token/min เต็ม) — รอ ${Math.ceil(waitSec)} วินาที แล้วลองใหม่ (เหลือ ${attempt - 1} ครั้ง)`,
         );
         await new Promise((r) => setTimeout(r, (waitSec + 1) * 1000));
       }
