@@ -101,7 +101,7 @@ describe('evaluateGrading', () => {
         name: 'เกณฑ์ 1',
         weight: 0.5,
         max: 4,
-        layer: 'llm',
+        layer: 'agent',
         levels: [
           { score: 1, label: 'ปรับปรุง', anchor: 'test' },
           { score: 2, label: 'พอใช้', anchor: 'test' },
@@ -115,7 +115,7 @@ describe('evaluateGrading', () => {
         name: 'เกณฑ์ 2',
         weight: 0.5,
         max: 4,
-        layer: 'llm',
+        layer: 'agent',
         levels: [
           { score: 1, label: 'ปรับปรุง', anchor: 'test' },
           { score: 2, label: 'พอใช้', anchor: 'test' },
@@ -134,8 +134,8 @@ describe('evaluateGrading', () => {
       rubricVersion: 'v1',
       alias: 'A1',
       scores: [
-        { criterionId: 'C1', score: 3, reason: 'ดี', evidence: [{ frameId: 'f1', note: 'test' }], source: 'llm', producedBy: 'test' },
-        { criterionId: 'C2', score: 2, reason: 'พอใช้', evidence: [{ frameId: 'f1', note: 'test' }], source: 'llm', producedBy: 'test' },
+        { criterionId: 'C1', score: 3, reason: 'ดี', evidence: [{ frameId: 'f1', note: 'test' }], source: 'agent', producedBy: 'test' },
+        { criterionId: 'C2', score: 2, reason: 'พอใช้', evidence: [{ frameId: 'f1', note: 'test' }], source: 'agent', producedBy: 'test' },
       ],
       weightedTotal: 0.625,
       status: 'awaiting-instructor',
@@ -147,8 +147,8 @@ describe('evaluateGrading', () => {
       rubricVersion: 'v1',
       alias: 'A2',
       scores: [
-        { criterionId: 'C1', score: 4, reason: 'ดีมาก', evidence: [{ frameId: 'f1', note: 'test' }], source: 'llm', producedBy: 'test' },
-        { criterionId: 'C2', score: 3, reason: 'ดี', evidence: [{ frameId: 'f1', note: 'test' }], source: 'llm', producedBy: 'test' },
+        { criterionId: 'C1', score: 4, reason: 'ดีมาก', evidence: [{ frameId: 'f1', note: 'test' }], source: 'agent', producedBy: 'test' },
+        { criterionId: 'C2', score: 3, reason: 'ดี', evidence: [{ frameId: 'f1', note: 'test' }], source: 'agent', producedBy: 'test' },
       ],
       weightedTotal: 0.875,
       status: 'awaiting-instructor',
@@ -189,8 +189,8 @@ describe('evaluateGrading', () => {
         rubricVersion: 'v1',
         alias: 'A1',
         scores: [
-          { criterionId: 'C1', score: 4, reason: 'test', evidence: [{ frameId: 'f1', note: 'test' }], source: 'llm', producedBy: 'test' },
-          { criterionId: 'C2', score: 3, reason: 'test', evidence: [{ frameId: 'f1', note: 'test' }], source: 'llm', producedBy: 'test' },
+          { criterionId: 'C1', score: 4, reason: 'test', evidence: [{ frameId: 'f1', note: 'test' }], source: 'agent', producedBy: 'test' },
+          { criterionId: 'C2', score: 3, reason: 'test', evidence: [{ frameId: 'f1', note: 'test' }], source: 'agent', producedBy: 'test' },
         ],
         weightedTotal: 0.875,
         status: 'awaiting-instructor',
@@ -210,8 +210,8 @@ describe('evaluateGrading', () => {
         rubricVersion: 'v1',
         alias: 'A1',
         scores: [
-          { criterionId: 'C1', score: 1, reason: 'test', evidence: [{ frameId: 'f1', note: 'test' }], source: 'llm', producedBy: 'test' },
-          { criterionId: 'C2', score: 1, reason: 'test', evidence: [{ frameId: 'f1', note: 'test' }], source: 'llm', producedBy: 'test' },
+          { criterionId: 'C1', score: 1, reason: 'test', evidence: [{ frameId: 'f1', note: 'test' }], source: 'agent', producedBy: 'test' },
+          { criterionId: 'C2', score: 1, reason: 'test', evidence: [{ frameId: 'f1', note: 'test' }], source: 'agent', producedBy: 'test' },
         ],
         weightedTotal: 0.25,
         status: 'awaiting-instructor',

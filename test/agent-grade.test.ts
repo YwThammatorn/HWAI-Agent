@@ -14,7 +14,7 @@ const C1: Criterion = {
   name: 'เกณฑ์ที่ยังไม่มี agent',
   weight: 0.5,
   max: 3,
-  layer: 'llm',
+  layer: 'agent',
   levels: [{ score: 0, label: 'ไม่ผ่าน', anchor: 'x' }, { score: 3, label: 'ดี', anchor: 'y' }],
   cloIds: [],
 };
@@ -66,4 +66,18 @@ test('agentGrade — ปฏิเสธ LLM ภายนอกเมื่อไ
   );
   assert.doesNotThrow(() => assertMayLeaveFaculty(undefined, 'vllm:qwen'));
   assert.throws(() => assertMayLeaveFaculty(undefined, 'groq-agent:x'), /ปฏิเสธการส่งออก/);
+});
+
+test('agentGrade — เกณฑ์ layer = human ไม่เรียก agent และเป็น needsHuman (human-only)', async () => {
+  const H: Criterion = { ...C4_CRITERION, id: 'C4', layer: 'human', weight: 1 };
+  const { record } = await agentGrade({
+    snapshot: makeSnapshot(),
+    rubric: { ...rubric, criteria: [H] },
+    llm: new MockAgentLLM(),
+    identity,
+    externalUseConsent: true,
+  } as Parameters<typeof agentGrade>[0]);
+  assert.equal(record.scores[0].needsHuman, true);
+  assert.equal(record.scores[0].agentStatus, 'human-only');
+  assert.equal(record.toolCalls?.length ?? 0, 0);
 });
