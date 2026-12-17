@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validateC4Submit } from '../src/C4/c4-layout-agent.ts';
+import { validateC4Submit } from '../src/agent/C4/c4-layout-agent.ts';
 import { buildNodeIndex, type FigmaSnapshot, type SnapshotNode, type NodeIndex } from '../src/main/adapter/node-index.ts';
 
 /**
