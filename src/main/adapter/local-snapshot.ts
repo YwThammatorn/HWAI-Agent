@@ -91,3 +91,28 @@ export function localSnapshotFromDir(
   }
   return undefined;
 }
+
+/** รายชื่อไฟล์ .json ในโฟลเดอร์ local snapshot (เรียงตามชื่อ) — โฟลเดอร์ไม่มี → [] */
+export function listLocalSnapshotFiles(dirPath: string = DEFAULT_LOCAL_TREE_DIR): string[] {
+  try {
+    return readdirSync(dirPath).filter((f) => f.toLowerCase().endsWith('.json')).sort();
+  } catch {
+    return [];
+  }
+}
+
+/** id ของ root node ในไฟล์ response (ใช้เมื่อผู้ใช้ไม่ระบุ node-id) — อ่านไม่ได้ → undefined */
+export function localSnapshotRootId(filePath: string): string | undefined {
+  try {
+    const raw = JSON.parse(readFileSync(filePath, 'utf8')) as {
+      document?: SnapshotNode;
+      nodes?: Record<string, { document: SnapshotNode }>;
+    };
+    const doc = raw.nodes && Object.keys(raw.nodes).length > 0
+      ? Object.values(raw.nodes)[0]?.document
+      : raw.document;
+    return typeof doc?.id === 'string' ? doc.id : undefined;
+  } catch {
+    return undefined;
+  }
+}

@@ -649,6 +649,11 @@
       <div class="section-header">
         <span class="section-title">📝 ชิ้นงาน (Submissions)</span>
       </div>
+      <label style="display:flex;align-items:center;gap:0.5rem;margin:0.5rem 0;color:#cbd5e1;font-size:0.9rem;cursor:pointer;">
+        <input type="checkbox" id="useLocalSource" onchange="toggleSourceMode(this.checked)" />
+        ใช้ local node tree file แทน Figma API (เลือกไฟล์จากโฟลเดอร์ snapshot)
+        <span id="sourceHint" style="color:#94a3b8;font-size:0.8rem;"></span>
+      </label>
       <div id="submissionRows"></div>
       <button class="add-submission-btn" onclick="addSubmission()">+ เพิ่มชิ้นงาน</button>
     </div>
@@ -891,6 +896,8 @@
         groupName: '',
         students: [{ studentId: '', studentName: '', studentEmail: '' }],
         figmaUrl: null,
+        localFile: '',
+        localNodeId: '',
       });
       renderSubmissions();
       checkReady();
@@ -1029,17 +1036,71 @@
             </div>
             ${studentFields}
             <div class="submission-file-section">
+              ${sourceMode === 'local' ? `
+              <div class="figma-url-input">
+                <select onchange="updateLocalFile(${s.id}, this.value)"
+                  style="flex:1;padding:0.55rem 0.7rem;background:#0f172a;border:1px solid #334155;border-radius:8px;color:#e2e8f0;font-size:0.85rem;">
+                  <option value="">— เลือกไฟล์ local snapshot —</option>
+                  ${localFiles.map(f => `<option value="${ea(f)}" ${f === s.localFile ? 'selected' : ''}>${ea(f)}</option>`).join('')}
+                </select>
+                <input type="text" placeholder="node-id (ไม่บังคับ เช่น 2-13)"
+                  value="${ea(s.localNodeId || '')}"
+                  oninput="updateLocalNodeId(${s.id}, this.value)"
+                  style="width:11rem;padding:0.55rem 0.7rem;background:#0f172a;border:1px solid #334155;border-radius:8px;color:#e2e8f0;font-size:0.85rem;" />
+                ${s.localFile ? `<span style="color:#22c55e;font-size:0.85rem;">✓ พร้อม</span>` : ''}
+              </div>` : `
               <div class="figma-url-input">
                 <input type="url" placeholder="https://www.figma.com/design/...?node-id=X-Y"
                   value="${ea(s.figmaUrl || '')}"
                   oninput="updateFigmaUrl(${s.id}, this.value)"
                   style="flex:1;padding:0.55rem 0.7rem;background:#0f172a;border:1px solid #334155;border-radius:8px;color:#e2e8f0;font-size:0.85rem;" />
                 ${s.figmaUrl ? `<span style="color:#22c55e;font-size:0.85rem;">✓ พร้อมดึงข้อมูล</span>` : ''}
-              </div>
+              </div>`}
             </div>
           </div>`;
       }).join('');
     }
+
+    // ── แหล่งข้อมูลชิ้นงาน: Figma API (ใส่ URL) หรือ local node tree file ──
+    let sourceMode = 'figma';
+    let localFiles = [];
+    let localDir = '';
+
+    async function loadLocalFiles() {
+      try {
+        const r = await fetch('/api/snapshots');
+        const d = await r.json();
+        localFiles = d.files || [];
+        localDir = d.dir || '';
+      } catch { localFiles = []; }
+    }
+
+    async function toggleSourceMode(useLocal) {
+      sourceMode = useLocal ? 'local' : 'figma';
+      if (useLocal) await loadLocalFiles();
+      const hint = document.getElementById('sourceHint');
+      if (hint) {
+        hint.textContent = useLocal
+          ? (localFiles.length ? `ไฟล์ใน ${localDir}/ : ${localFiles.length} ไฟล์` : `ไม่พบไฟล์ .json ใน ${localDir}/`)
+          : '';
+      }
+      renderSubmissions();
+      checkReady();
+    }
+
+    function updateLocalFile(id, value) {
+      const sub = submissions.find(s => s.id === id);
+      if (sub) sub.localFile = value;
+      checkReady();
+      renderSubmissions();
+    }
+
+    function updateLocalNodeId(id, value) {
+      const sub = submissions.find(s => s.id === id);
+      if (sub) sub.localNodeId = value;
+    }
+
+    function hasSource(s) { return sourceMode === 'local' ? !!s.localFile : !!s.figmaUrl; }
 
     function updateFigmaUrl(id, value) {
       const sub = submissions.find(s => s.id === id);
@@ -1049,7 +1110,7 @@
 
     function checkReady() {
       const hasRubric = rubricCsv !== null;
-      const hasAtLeastOne = submissions.some(s => s.figmaUrl);
+      const hasAtLeastOne = submissions.some(hasSource);
       const hasGroundTruth = groundTruthCsv !== null;
       document.getElementById('gradeBtn').disabled = !(hasRubric && hasAtLeastOne);
       document.getElementById('evalBtn').disabled = !(hasRubric && hasGroundTruth && lastGradingData);
@@ -1063,7 +1124,7 @@
       btn.disabled = true; btn.textContent = '⏳ กำลังให้คะแนน...';
       results.classList.remove('visible');
 
-      const totalDocs = submissions.filter(s => s.figmaUrl).length;
+      const totalDocs = submissions.filter(hasSource).length;
       status.className = 'status loading';
       status.innerHTML = `<span class="spinner"></span> กำลังวิเคราะห์ ${totalDocs} ชิ้นงาน...`;
 
@@ -1073,7 +1134,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             rubricCsv,
-            submissions: submissions.filter(s => s.figmaUrl).map(s => {
+            submissions: submissions.filter(hasSource).map(s => {
               const base = {
                 mode: s.mode,
                 groupName: s.groupName,
@@ -1081,6 +1142,9 @@
                   id: m.studentId, name: m.studentName, email: m.studentEmail,
                 })),
               };
+              if (sourceMode === 'local') {
+                return { ...base, localSnapshot: { file: s.localFile, nodeId: s.localNodeId || undefined } };
+              }
               return { ...base, figmaLink: { type: 'figma', url: s.figmaUrl } };
             }),
           }),

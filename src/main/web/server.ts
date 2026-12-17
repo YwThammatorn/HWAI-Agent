@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
 
 import { parseCsvRubric } from './rubric.ts';
-import { loadSnapshot } from '../adapter/snapshot-loader.ts';
+import { loadSnapshot, loadLocalSnapshot } from '../adapter/snapshot-loader.ts';
+import { listLocalSnapshotFiles, DEFAULT_LOCAL_TREE_DIR } from '../adapter/local-snapshot.ts';
 import { GroqAgentLLM, type AgentLLM } from '../../agent/C4/llm-client.ts';
 import { MockAgentLLM } from '../../agent/C4/mock-llm.ts';
 import { agentGrade } from '../agent-grade.ts';
@@ -41,6 +42,9 @@ const server = createServer(async (req, res) => {
     else if (req.method === 'GET' && req.url === '/api/health') {
       json(res, 200, { status: 'ok', time: new Date().toISOString() });
     } 
+    else if (req.method === 'GET' && req.url === '/api/snapshots') {
+      json(res, 200, { dir: DEFAULT_LOCAL_TREE_DIR, files: listLocalSnapshotFiles() });
+    }
     else if (req.method === 'POST' && req.url === '/api/grade') {
       await handleGrade(req, res);
     }
@@ -102,6 +106,8 @@ type SubmissionInput = {
   groupName?: string;
   students?: { id?: string; name?: string; email?: string }[];
   figmaLink?: FigmaLinkUpload;
+  /** โหมด local: ใช้ไฟล์ node tree ใน materials/node_tree_responses/ แทน Figma API */
+  localSnapshot?: { file: string; nodeId?: string };
 };
 
 // ══════════════════════════════════════════════════════════════════
@@ -255,17 +261,23 @@ async function handleGrade(req: IncomingMessage, res: ServerResponse) {
       : [{ id: 'unknown', name: 'Unknown Student', email: 'unknown@upload.local' }];
 
     const groupName = item.groupName || (item.mode === 'group' ? 'Unknown Group' : '');
-    const label = item.figmaLink?.url || 'unknown';
+    const label = item.localSnapshot?.file || item.figmaLink?.url || 'unknown';
 
     try {
-      if (item.figmaLink?.type !== 'figma' || !item.figmaLink.url) {
-        throw new Error('รองรับเฉพาะ Figma link — กรุณาใส่ Figma URL (ที่มี node-id)');
+      let loaded;
+      if (item.localSnapshot) {
+        // โหมด local: เลือกไฟล์ node tree ที่มีอยู่ (ไม่เรียก Figma API)
+        loaded = loadLocalSnapshot({ fileName: item.localSnapshot.file, nodeId: item.localSnapshot.nodeId });
+      } else {
+        if (item.figmaLink?.type !== 'figma' || !item.figmaLink.url) {
+          throw new Error('กรุณาใส่ Figma URL (ที่มี node-id) หรือเลือกไฟล์ local snapshot');
+        }
+        loaded = await loadSnapshot({
+          url: item.figmaLink.url,
+          apiKey: process.env.FIGMA_API_KEY,
+        });
       }
-
-      const { snapshot, notes } = await loadSnapshot({
-        url: item.figmaLink.url,
-        apiKey: process.env.FIGMA_API_KEY,
-      });
+      const { snapshot, notes } = loaded;
 
       const { record, frames } = await agentGrade({
         snapshot,

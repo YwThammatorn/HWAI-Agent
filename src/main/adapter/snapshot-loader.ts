@@ -1,9 +1,12 @@
 import { parseFigmaUrl } from './figma-api.ts';
 import { fetchFigmaSnapshot, type FigmaSnapshot } from './node-index.ts';
+import { basename } from 'node:path';
 import {
   DEFAULT_LOCAL_TREE_DIR,
+  listLocalSnapshotFiles,
   localSnapshotFromDir,
   localSnapshotFromJsonFile,
+  localSnapshotRootId,
 } from './local-snapshot.ts';
 
 /**
@@ -71,4 +74,33 @@ export async function loadSnapshot(req: SnapshotRequest): Promise<LoadedSnapshot
     );
     return { snapshot: fallback.snapshot, notes };
   }
+}
+
+/**
+ * โหลด snapshot จากไฟล์ใน localDir โดยเลือกด้วยชื่อไฟล์ (ไม่เรียก Figma API) — ใช้กับโหมด "local" ของ web UI
+ * - fileName ต้องเป็นชื่อไฟล์ .json ที่อยู่ในโฟลเดอร์จริง (กัน path traversal)
+ * - nodeId ไม่ระบุ → ใช้ root node ของไฟล์
+ */
+export function loadLocalSnapshot(req: {
+  fileName: string;
+  nodeId?: string;
+  localDir?: string;
+}): LoadedSnapshot {
+  const localDir = req.localDir ?? DEFAULT_LOCAL_TREE_DIR;
+  const name = basename(req.fileName ?? '');
+  if (!name || name !== req.fileName || !listLocalSnapshotFiles(localDir).includes(name)) {
+    throw new Error(`ไม่พบไฟล์ local snapshot "${req.fileName}" ใน ${localDir}/`);
+  }
+  const filePath = `${localDir}/${name}`;
+  const nodeId = req.nodeId?.trim()
+    ? req.nodeId.trim().replace(/-/g, ':')
+    : localSnapshotRootId(filePath);
+  if (!nodeId) throw new Error(`อ่าน root node จากไฟล์ ${name} ไม่ได้ (ไม่ใช่ response ของ Figma?)`);
+  const snapshot = localSnapshotFromJsonFile(filePath, {
+    fileKey: `local-${name}`,
+    nodeId,
+    fileName: name.replace(/\.json$/i, ''),
+  });
+  if (!snapshot) throw new Error(`ไม่พบ node ${nodeId} ในไฟล์ ${name}`);
+  return { snapshot, notes: [`โหมด local snapshot: node ${nodeId} จากไฟล์ ${name}`] };
 }
