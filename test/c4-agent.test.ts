@@ -148,7 +148,7 @@ test('runC4LayoutAgent — โมเดลเลือก tools เอง สร
   const score = c4ResultToCriterionScore(result, index);
   assert.equal(score.criterionId, 'C4');
   assert.equal(score.score, 2);
-  assert.equal(score.source, 'llm');
+  assert.equal(score.source, 'agent');
   assert.equal(score.needsHuman, false);
   assert.match(score.evidence[0].frameId, /^0:1$/);
 });

@@ -11,7 +11,7 @@ import type { Criterion, Layer, Rubric } from '../../types.ts';
  *
  * เกณฑ์เดียวกันมีหลายแถว (คนละ level_score)
  * layer (ไม่ใส่ = agent):
- *   - agent = ให้ criterion agent ตรวจด้วย tools (ค่าเก่า "llm" ยังรับเป็นชื่อเดิมของ agent)
+ *   - agent = ให้ criterion agent ตรวจด้วย tools
  *   - human = ให้อาจารย์ตรวจเองเท่านั้น (ไม่เรียก agent, ไม่นับในคะแนนรวม)
  * คอลัมน์เก่า rule_kind / rule_param (pipeline แบบตรวจด้วยโค้ดล้วน) ถูกยกเลิกแล้ว — ถ้ามีมาใน CSV จะถูกข้าม
  * cloIds คั่นด้วย semicolon (CLO1;CLO2)
@@ -43,12 +43,6 @@ const EXPECTED_HEADERS = [
   'level_anchor',
 ];
 
-/**
- * คอลัมน์ cloIds รองรับหลายชื่อ header เพื่อความยืดหยุ่น
- * เพราะผู้ใช้อาจตั้งชื่อต่างกัน เช่น cloIds, clo_ids, CLOs, CLO, clos
- */
-const CLO_HEADER_ALIASES = ['cloids', 'clo_ids', 'clos', 'clo', 'clo_id'];
-
 export function parseCsvRubric(csvText: string, assignment = 'Assignment'): Rubric {
   // อ่านทั้งก้อนด้วย parser ที่รู้จักเครื่องหมายคำพูด — anchor ที่ขึ้นบรรทัดใหม่ในเครื่องหมายคำพูด (เช่น จาก Excel) ต้องไม่ถูกตัดเป็นหลายแถว
   const rows = parseCsvRows(csvText);
@@ -65,13 +59,6 @@ export function parseCsvRubric(csvText: string, assignment = 'Assignment'): Rubr
     return i === undefined ? '' : (cols[i] ?? '').trim();
   };
 
-  // หา index ของคอลัมน์ cloIds (รองรับหลายชื่อ)
-  const cloColName = Object.keys(headerIdx).find((h) => CLO_HEADER_ALIASES.includes(h));
-  if (!cloColName) {
-    throw new Error('ไม่พบคอลัมน์ cloIds');
-  }
-  headerIdx.cloIds = headerIdx[cloColName];
-
   // รวมแถวที่ criterion_id เดียวกัน
   const criterionMap = new Map<string, { meta: Omit<CsvRow, 'level_score' | 'level_label' | 'level_anchor'>; levels: { score: number; label: string; anchor: string }[] }>();
 
@@ -87,7 +74,7 @@ export function parseCsvRubric(csvText: string, assignment = 'Assignment'): Rubr
       weight: cell(cols, 'weight'),
       max: cell(cols, 'max'),
       layer: cell(cols, 'layer') || 'agent',
-      cloIds: (cols[headerIdx.cloIds] || '').trim(),
+      cloIds: cell(cols, 'cloids'),
       level_score: cell(cols, 'level_score'),
       level_label: cell(cols, 'level_label'),
       level_anchor: cell(cols, 'level_anchor'),
@@ -156,10 +143,10 @@ export function parseCsvRubric(csvText: string, assignment = 'Assignment'): Rubr
   };
 }
 
-/** layer: agent | human — "llm" คือชื่อเดิมของ agent (รับไว้เพื่อ CSV เก่า), "rule" ถูกยกเลิกแล้ว */
+/** layer: agent | human — "rule" (ตรวจด้วยโค้ดล้วน) ถูกยกเลิกแล้ว */
 function parseLayer(criterionId: string, raw: string): Layer {
   const v = raw.toLowerCase();
-  if (v === 'agent' || v === 'llm') return 'agent';
+  if (v === 'agent') return 'agent';
   if (v === 'human') return 'human';
   if (v === 'rule') {
     throw new Error(`เกณฑ์ ${criterionId}: layer "rule" (ตรวจด้วยโค้ดล้วน) ถูกยกเลิกแล้ว — ใช้ "agent" หรือ "human"`);
@@ -215,15 +202,7 @@ function parseCsvRows(text: string): string[][] {
 function validateHeaders(headers: string[]): void {
   const normalized = headers.map((h) => h.trim().toLowerCase());
   for (const expected of EXPECTED_HEADERS) {
-    if (expected === 'cloIds') {
-      // คอลัมน์ cloIds รองรับหลายชื่อ
-      const found = normalized.some((h) => CLO_HEADER_ALIASES.includes(h));
-      if (!found) {
-        throw new Error(
-          `CSV ขาดคอลัมน์ "cloIds" — หัวตารางต้องมีคอลัมน์ cloIds (รองรับ: ${CLO_HEADER_ALIASES.join(', ')})`
-        );
-      }
-    } else if (!normalized.includes(expected)) {
+    if (!normalized.includes(expected.toLowerCase())) {
       throw new Error(`CSV ขาดคอลัมน์ "${expected}" — หัวตารางต้องเป็น: ${EXPECTED_HEADERS.join(', ')}`);
     }
   }

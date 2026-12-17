@@ -53,7 +53,7 @@ export type CriterionScore = {
   reason: string;
   evidence: Evidence[];
   /** ใครให้คะแนนนี้ — ค่านี้คือหัวใจของการสืบย้อนตาม TABEE 1.7 */
-  source: 'llm' | 'instructor';
+  source: 'agent' | 'instructor';
   /** ชื่อโมเดล/กฎที่ใช้ เก็บไว้เพื่อให้รู้ว่าคะแนนนี้มาจากระบบเวอร์ชันไหน */
   producedBy: string;
   /** agent ตรวจไม่ได้/หลักฐานไม่พอ/ยังไม่มี agent ของเกณฑ์นี้ → ต้องให้อาจารย์ตรวจเอง (ไม่นับในคะแนนรวม) */

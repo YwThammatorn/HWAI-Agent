@@ -248,9 +248,9 @@ C4,"Layout, Spacing & Alignment",0.5,3,agent,CLO1;CLO3,3,ดีมาก,ระ�
 ```
 
 - คอลัมน์ที่ต้องมี: `criterion_id, criterion_name, weight, max, cloIds, level_score, level_label, level_anchor`
-- `layer` เป็นตัวเลือก: `agent` (ค่าเริ่มต้น; ชื่อเดิม `llm` ยังรับได้) หรือ `human` (อาจารย์ตรวจเอง → `needs-human`, สถานะ `human-only`); `rule` ถูกปฏิเสธ
+- `layer` เป็นตัวเลือก: `agent` (ค่าเริ่มต้น) หรือ `human` (อาจารย์ตรวจเอง → `needs-human`, สถานะ `human-only`); `rule` ถูกปฏิเสธ
 - CSV เก่าที่ยังมีคอลัมน์ `rule_kind` / `rule_param` อ่านได้ — คอลัมน์ถูกข้าม
-- `cloIds` รองรับชื่อ header `cloIds`, `clo_ids`, `clos`, `clo`, `clo_id`; ค่าคั่นด้วย `;`
+- header ของ CLO ใช้ชื่อ `cloIds` เท่านั้น (ไม่สนตัวพิมพ์เล็ก/ใหญ่); ค่าคั่นด้วย `;`
 - เกณฑ์เดียวกันมีหลายแถว (คนละ `level_score`); anchor ที่ขึ้นบรรทัดใหม่ในเครื่องหมายคำพูด (จาก Excel) อ่านได้
 - น้ำหนักรวมต้องเท่ากับ 1.0
 - ในตัวอย่างนี้ C3 ยังไม่มี agent → ได้ `needs-human`

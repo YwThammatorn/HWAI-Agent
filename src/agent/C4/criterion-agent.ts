@@ -430,7 +430,7 @@ export function agentResultToCriterionScore(
     score: result.level ?? lowest,
     reason: result.reason,
     evidence,
-    source: 'llm',
+    source: 'agent',
     producedBy: `criterion-agent:${result.produced_by}`,
     needsHuman,
     agentStatus: result.status,

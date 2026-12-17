@@ -446,7 +446,7 @@
     .score-bar-fill { height: 100%; border-radius: 4px; transition: width 0.5s ease; }
 
     .source-badge { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 4px; font-size: 0.75rem; font-weight: 600; }
-    .source-llm { background: #3b1a3b; color: #d8b4fe; }
+    .source-agent { background: #3b1a3b; color: #d8b4fe; }
 
     .evidence-list { margin-top: 0.5rem; padding-left: 1rem; font-size: 0.85rem; color: #94a3b8; }
     .evidence-list li { margin-bottom: 0.25rem; }
@@ -1157,7 +1157,7 @@
           const c = rubric.criteria.find(x => x.id === s.criterionId);
           const max = c?.max || 3; const pct = (s.score / max) * 100;
           const color = pct >= 80 ? '#22c55e' : pct >= 50 ? '#f59e0b' : '#ef4444';
-          const srcCls = 'source-llm';
+          const srcCls = 'source-agent';
           return `<tr><td><strong>${s.criterionId}</strong> — ${c?.name || s.criterionId}
             ${s.needsHuman ? `<div style="color:#f59e0b;font-size:0.8rem;margin-top:0.25rem;">⚠️ ต้องให้อาจารย์ตรวจ (${esc(s.agentStatus || 'needs-human')}) — ไม่นับในคะแนนรวม</div>` : ''}
             <ul class="evidence-list">${s.evidence.map(e => `<li><strong>${e.frameId}</strong>: ${esc(e.note)}</li>`).join('')}</ul>
