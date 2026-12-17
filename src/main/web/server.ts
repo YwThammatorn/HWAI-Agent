@@ -14,7 +14,7 @@ import { evaluateGrading, exportEvaluationToCSV, exportDetailedCSV, type Evaluat
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-const PUBLIC_DIR = join(__dirname, '..', 'src', 'main', 'web', 'public');
+const PUBLIC_DIR = join(__dirname, '.', 'public');
 
 const PORT = Number(process.env.PORT) || 3000;
 
