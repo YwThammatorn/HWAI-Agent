@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { anonymizeSnapshot, assertClean } from '../src/main/anonymize.ts';
-import { GuardedAgentLLM } from '../src/C4/guarded-llm.ts';
-import { MockAgentLLM } from '../src/C4/mock-llm.ts';
+import { GuardedAgentLLM } from '../src/agent/C4/guarded-llm.ts';
+import { MockAgentLLM } from '../src/agent/C4/mock-llm.ts';
 import type { FigmaSnapshot } from '../src/main/adapter/node-index.ts';
 
 const identity = {

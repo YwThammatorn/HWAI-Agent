@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { NodeIndex } from '../src/main/adapter/node-index.ts';
-import { analyzeSpacingTool } from '../src/tools/analyze-spacing.ts';
-import { listFramesTool } from '../src/tools/list-frames.ts';
-import { searchNodesTool } from '../src/tools/search-nodes.ts';
-import { getNodeTool } from '../src/tools/get-node.ts';
-import { getChildrenTool } from '../src/tools/get-children.ts';
-import { CRITERION_AGENT_TOOLS } from '../src/tools/index.ts';
-import type { SpacingAnalysis } from '../src/tools/tool-types.ts';
+import { analyzeSpacingTool } from '../src/agent/tools/analyze-spacing.ts';
+import { listFramesTool } from '../src/agent/tools/list-frames.ts';
+import { searchNodesTool } from '../src/agent/tools/search-nodes.ts';
+import { getNodeTool } from '../src/agent/tools/get-node.ts';
+import { getChildrenTool } from '../src/agent/tools/get-children.ts';
+import { CRITERION_AGENT_TOOLS } from '../src/agent/tools/index.ts';
+import type { SpacingAnalysis } from '../src/agent/tools/tool-types.ts';
 import { makeIndex } from './node-index.test.ts';
 
 const index: NodeIndex = makeIndex();
