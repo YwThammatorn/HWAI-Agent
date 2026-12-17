@@ -132,6 +132,7 @@ export const CRITERION_AGENTS: Record<string, AgentFactory> = {
 ```
 
 เพิ่ม agent เกณฑ์ใหม่ = เขียน system prompt + `validateSubmit` แล้วเพิ่มหนึ่งบรรทัดในตารางนี้ — ไม่ต้องแตะ `server.ts` หรือ `agent-grade.ts`
+**Registry.ts ใช้ชั่วคราวในกรณีที่ยังไม่มี Orchestrator Agent และแนวคิด Generic Criterion Agent Runtime**
 
 ### Tool-calling loop (`runCriterionAgent`)
 
@@ -178,6 +179,7 @@ export const CRITERION_AGENTS: Record<string, AgentFactory> = {
 1. ไปที่ Figma > Settings > **Personal Access Tokens** แล้วสร้าง token ใหม่
 2. ใส่ใน `.env`: `FIGMA_API_KEY=figd_xxxxxxxxxxxxxxxxxxxxxxxx`
 3. ในไฟล์ Figma: **Share** > **"Anyone with the link"** > **"can view"**
+**ใช้ Personal Access Token สำหรับทดสอบเท่านั้น ระบบจริงจะใช้ OAuth ด้วยเมลนักศึกษา**
 
 ### URL ที่รองรับ
 
