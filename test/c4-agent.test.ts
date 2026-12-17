@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { NodeIndex } from '../src/adapter/node-index.ts';
-import { validateC4Submit, runC4LayoutAgent, c4ResultToCriterionScore, C4_CRITERION } from '../src/agents/c4-layout-agent.ts';
-import type { CriterionAgentResult } from '../src/agents/criterion-agent.ts';
-import type { AgentChatMessage, AgentLLM, LlmTurn, ToolChoice } from '../src/agents/llm-client.ts';
+import type { NodeIndex } from '../src/main/adapter/node-index.ts';
+import { validateC4Submit, runC4LayoutAgent, c4ResultToCriterionScore, C4_CRITERION } from '../src/C4/c4-layout-agent.ts';
+import type { CriterionAgentResult } from '../src/C4/criterion-agent.ts';
+import type { AgentChatMessage, AgentLLM, LlmTurn, ToolChoice } from '../src/C4/llm-client.ts';
 import type { AgentTool } from '../src/tools/index.ts';
 import { makeIndex, FX_DOC, makeSnapshot } from './node-index.test.ts';
 

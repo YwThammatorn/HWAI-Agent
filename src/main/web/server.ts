@@ -5,12 +5,12 @@ import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
 
 import { parseCsvRubric } from './rubric.ts';
-import { loadSnapshot } from './adapter/snapshot-loader.ts';
-import { GroqAgentLLM, type AgentLLM } from './agents/llm-client.ts';
-import { MockAgentLLM } from './agents/mock-llm.ts';
-import { agentGrade } from './agent-grade.ts';
+import { loadSnapshot } from '../adapter/snapshot-loader.ts';
+import { GroqAgentLLM, type AgentLLM } from '../../agent/C4/llm-client.ts';
+import { MockAgentLLM } from '../../agent/C4/mock-llm.ts';
+import { agentGrade } from '../agent-grade.ts';
 import { parseGroundTruthCsv, type GroundTruthData } from './ground-truth.ts';
-import { evaluateGrading, exportEvaluationToCSV, exportDetailedCSV, type EvaluationResult } from './evaluation.ts';
+import { evaluateGrading, exportEvaluationToCSV, exportDetailedCSV, type EvaluationResult } from '../web/eval/evaluation.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -159,14 +159,14 @@ async function handleEvaluate(req: IncomingMessage, res: ServerResponse) {
     console.log(`  📋 GT submission_ids: ${groundTruth.submissionIds.join(', ')}`);
 
     // 2. แปลง gradingRecords เป็น GradingRecord[]
-    const records = gradingRecords as import('./types.ts').GradingRecord[];
+    const records = gradingRecords as import('../../types.ts').GradingRecord[];
     console.log(`  📋 Grading records: ${records.length} รายการ`);
     for (const r of records) {
       console.log(`     - submissionId=${r.submissionId} | alias=${r.alias} | fileName=${r.fileName} | studentId=${r.studentId} | studentName=${r.studentName}`);
     }
 
     // 3. Run evaluation
-    const evaluationResult = evaluateGrading(records, groundTruth, rubric as import('./types.ts').Rubric);
+    const evaluationResult = evaluateGrading(records, groundTruth, rubric as import('../../types.ts').Rubric);
 
     // 4. Export CSV
     const csv = exportEvaluationToCSV(evaluationResult);

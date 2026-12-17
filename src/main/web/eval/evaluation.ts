@@ -1,5 +1,5 @@
-import type { CriterionScore, GradingRecord, Rubric } from './types.ts';
-import type { GroundTruthData, GroundTruthEntry } from './ground-truth.ts';
+import type { CriterionScore, GradingRecord, Rubric } from '../../../types.ts';
+import type { GroundTruthData, GroundTruthEntry } from '../ground-truth.ts';
 
 /**
  * ══════════════════════════════════════════════════════════════════

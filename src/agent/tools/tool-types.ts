@@ -1,4 +1,4 @@
-import type { NodeIndex } from '../adapter/node-index.ts';
+import type { NodeIndex } from '../main/adapter/node-index.ts';
 
 /**
  * ════════════════════════════════════════════════════════════════════

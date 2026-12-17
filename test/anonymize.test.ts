@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { anonymizeSnapshot, assertClean } from '../src/anonymize.ts';
-import { GuardedAgentLLM } from '../src/agents/guarded-llm.ts';
-import { MockAgentLLM } from '../src/agents/mock-llm.ts';
-import type { FigmaSnapshot } from '../src/adapter/node-index.ts';
+import { anonymizeSnapshot, assertClean } from '../src/main/anonymize.ts';
+import { GuardedAgentLLM } from '../src/C4/guarded-llm.ts';
+import { MockAgentLLM } from '../src/C4/mock-llm.ts';
+import type { FigmaSnapshot } from '../src/main/adapter/node-index.ts';
 
 const identity = {
   students: [{ id: '6501234', name: 'สมชาย ใจดี', email: 'somchai.j@uni.ac.th' }],

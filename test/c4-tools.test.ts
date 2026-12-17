@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { NodeIndex } from '../src/adapter/node-index.ts';
+import type { NodeIndex } from '../src/main/adapter/node-index.ts';
 import { analyzeSpacingTool } from '../src/tools/analyze-spacing.ts';
 import { listFramesTool } from '../src/tools/list-frames.ts';
 import { searchNodesTool } from '../src/tools/search-nodes.ts';

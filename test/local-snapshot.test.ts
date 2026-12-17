@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { localSnapshotFromJsonFile, localSnapshotFromDir, DEFAULT_LOCAL_TREE_DIR } from '../src/adapter/local-snapshot.ts';
-import { buildNodeIndex } from '../src/adapter/node-index.ts';
+import { localSnapshotFromJsonFile, localSnapshotFromDir, DEFAULT_LOCAL_TREE_DIR } from '../src/main/adapter/local-snapshot.ts';
+import { buildNodeIndex } from '../src/main/adapter/node-index.ts';
 
 /**
  * ไฟล์จริงที่เก็บค่าไว้ใน repo — ใช้กับเคส 2:13 Home ที่เคยตรวจจริงผ่าน Figma API

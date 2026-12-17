@@ -142,16 +142,12 @@ grade(submission, rubric, judge)
 | ไฟล์ | หน้าที่ |
 |---|---|
 | `src/types.ts` | ชนิดข้อมูลกลาง |
-| `src/csv-rubric.ts` | **แปลง CSV → Rubric object** |
-| `src/pdf-reader.ts` | **แปลง PDF → Submission object** |
-| `src/tool/figma-api.ts` | **ดึงข้อมูลจาก Figma API + แปลงเป็น Submission** |
+| `src/main/web/rubric.ts` | **แปลง CSV → Rubric object** |
+| `src/main/adapter/figma-api.ts` | **ดึงข้อมูลจาก Figma API + แปลงเป็น Submission** |
 | `src/groq-judge.ts` | **ต่อกับ Groq API (qwen/qwen3.8-27b)** |
-| `src/server.ts` | **HTTP server + Web UI** |
-| `src/anonymize.ts` | ถอดตัวตน + คืน "รายการสตริงต้องห้าม" |
-| `src/rules.ts` | คณิตศาสตร์ WCAG contrast + แปลงผลกฎเป็นคะแนน |
-| `src/prompt.ts` | ประกอบ prompt + ด่านสุดท้ายก่อนออกจากเครื่อง |
-| `src/judge.ts` | ตัวต่อ LLM (Mock, vLLM, Anthropic) + ตัวตรวจคำตอบ |
-| `src/grade.ts` | ตัวเดินท่อ ฟังก์ชันเดียวที่ฝั่งเว็บเรียก |
+| `src/main/web/server.ts` | **HTTP server + Web UI** |
+| `src/main/anonymize.ts` | ถอดตัวตน + คืน "รายการสตริงต้องห้าม" |
+| `src/agent-grade.ts` | ตัวเดินท่อ ฟังก์ชันเดียวที่ฝั่งเว็บเรียก |
 | `src/ground-truth.ts` | **แปลง Excel → GroundTruthData** |
 | `src/evaluation.ts` | **คำนวณ QWK, Agreement, Bias, MAE + Export CSV** |
 | `src/public/index.html` | **Web UI สำหรับอัปโหลดไฟล์และดูผล** |
@@ -164,7 +160,6 @@ grade(submission, rubric, judge)
 |---|---|---|
 | `MockJudge` | พัฒนา / เขียนเทสต์ | ไม่ต่อกับอะไร ให้ผลเดิมทุกครั้ง |
 | `VllmJudge` | เครื่อง GPU ของคณะ | vLLM endpoint |
-| `AnthropicJudge` | เปรียบเทียบระดับบนสุด | Anthropic API |
 | **`GroqJudge`** | **ตัวที่ใช้จริงตอนนี้** | **Groq API (qwen/qwen3.8-27b)** |
 
 `GroqJudge` เป็น text-only model — ไม่ส่งภาพ ใช้ข้อความล้วนในการให้คะแนน

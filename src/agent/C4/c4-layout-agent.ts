@@ -1,6 +1,6 @@
-import type { Criterion, CriterionScore } from '../types.ts';
-import type { NodeIndex } from '../adapter/node-index.ts';
-import { buildNodeIndex, type FigmaSnapshot } from '../adapter/node-index.ts';
+import type { Criterion, CriterionScore } from '../../types.ts';
+import type { NodeIndex } from '../../main/adapter/node-index.ts';
+import { buildNodeIndex, type FigmaSnapshot } from '../../main/adapter/node-index.ts';
 import type { CriterionAgentResult, CriterionAgentStatus, EvidenceItem, SubmitVerdict } from './criterion-agent.ts';
 import { runCriterionAgent, agentResultToCriterionScore } from './criterion-agent.ts';
 import type { AgentLLM } from './llm-client.ts';

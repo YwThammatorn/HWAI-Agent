@@ -1,5 +1,5 @@
-import type { NodeIndex } from '../adapter/node-index.ts';
-import type { Criterion } from '../types.ts';
+import type { NodeIndex } from '../../main/adapter/node-index.ts';
+import type { Criterion } from '../../types.ts';
 import type { CriterionAgentConfig } from './criterion-agent.ts';
 import { buildC4SystemPrompt, validateC4Submit } from './c4-layout-agent.ts';
 

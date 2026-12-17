@@ -1,5 +1,5 @@
-import type { NodeIndex, NodeRecord } from '../adapter/node-index.ts';
-import { nodeDescriptor } from '../adapter/node-index.ts';
+import type { NodeIndex, NodeRecord } from '../main/adapter/node-index.ts';
+import { nodeDescriptor } from '../main/adapter/node-index.ts';
 import type { Criterion, CriterionScore } from '../types.ts';
 import type { AgentTool } from '../tools/index.ts';
 import { CRITERION_AGENT_TOOLS, TOOLS_BY_NAME } from '../tools/index.ts';

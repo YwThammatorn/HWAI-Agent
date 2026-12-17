@@ -1,10 +1,10 @@
 import { anonymizeSnapshot, type SubmissionIdentity } from './anonymize.ts';
-import { GuardedAgentLLM } from './agents/guarded-llm.ts';
-import { agentResultToCriterionScore, runCriterionAgent } from './agents/criterion-agent.ts';
-import type { AgentLLM } from './agents/llm-client.ts';
-import { getAgentFactory } from './agents/registry.ts';
+import { GuardedAgentLLM } from '../agent/C4/guarded-llm.ts';
+import { agentResultToCriterionScore, runCriterionAgent } from '../agent/C4/criterion-agent.ts';
+import type { AgentLLM } from '../agent/C4/llm-client.ts';
+import { getAgentFactory } from '../agent/C4/registry.ts';
 import { buildNodeIndex, type FigmaSnapshot } from './adapter/node-index.ts';
-import type { CriterionScore, GradingRecord, Rubric, TraceEntry } from './types.ts';
+import type { CriterionScore, GradingRecord, Rubric, TraceEntry } from '../types.ts';
 
 /**
  * ตัวเดินท่อของระบบ agent — ฟังก์ชันเดียวที่ฝั่งเว็บเรียก (แทน grade() เดิม)
