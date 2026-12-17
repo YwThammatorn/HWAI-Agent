@@ -1,22 +1,19 @@
-import type { Criterion, Rubric, RuleSpec } from '../../types.ts';
+import type { Criterion, Layer, Rubric } from '../../types.ts';
 
 /**
  * แปลง CSV rubric → Rubric object
  *
- * รูปแบบ CSV ที่รองรับ:
+ * รูปแบบ CSV ที่รองรับ (8 คอลัมน์บังคับ + layer เป็นตัวเลือก):
  *
- *   criterion_id,criterion_name,weight,max,layer,rule_kind,rule_param,cloIds,level_score,level_label,level_anchor
- *   (layer, rule_kind, rule_param ไม่ต้องมีก็ได้ — เช่น criterion_id,criterion_name,weight,max,cloIds,level_score,level_label,level_anchor)
- *   C1,ความอ่านออกของตัวอักษร,0.2,3,rule,contrast,4.5,CLO2,0,ไม่ผ่าน,มีข้อความคอนทราสต์ต่ำเกินครึ่ง
- *   C1,ความอ่านออกของตัวอักษร,0.2,3,rule,contrast,4.5,CLO2,1,พอใช้,มีข้อความคอนทราสต์ต่ำบางจุด
- *   C1,ความอ่านออกของตัวอักษร,0.2,3,rule,contrast,4.5,CLO2,2,ดี,เกือบทุกข้อความผ่านเกณฑ์
- *   C1,ความอ่านออกของตัวอักษร,0.2,3,rule,contrast,4.5,CLO2,3,ดีมาก,ทุกข้อความผ่านเกณฑ์คอนทราสต์ 4.5:1
+ *   criterion_id,criterion_name,weight,max,layer,cloIds,level_score,level_label,level_anchor
+ *   C4,Layout Spacing & Alignment,0.5,3,agent,CLO1;CLO3,0,ไม่ผ่าน,ขาดระบบ Layout อย่างชัดเจน
+ *   C4,Layout Spacing & Alignment,0.5,3,agent,CLO1;CLO3,3,ดีมาก,ระยะห่างสม่ำเสมอทั่วทั้งแอป
  *
  * เกณฑ์เดียวกันมีหลายแถว (คนละ level_score)
- * rule_param:
- *   - สำหรับ contrast = min ratio (ตัวเลข)
- *   - สำหรับ required-frames = ชื่อเฟรมคั่นด้วย semicolon (Home;Menu;Cart)
- *   - สำหรับ min-font-size = min pt (ตัวเลข)
+ * layer (ไม่ใส่ = agent):
+ *   - agent = ให้ criterion agent ตรวจด้วย tools (ค่าเก่า "llm" ยังรับเป็นชื่อเดิมของ agent)
+ *   - human = ให้อาจารย์ตรวจเองเท่านั้น (ไม่เรียก agent, ไม่นับในคะแนนรวม)
+ * คอลัมน์เก่า rule_kind / rule_param (pipeline แบบตรวจด้วยโค้ดล้วน) ถูกยกเลิกแล้ว — ถ้ามีมาใน CSV จะถูกข้าม
  * cloIds คั่นด้วย semicolon (CLO1;CLO2)
  */
 
@@ -26,8 +23,6 @@ type CsvRow = {
   weight: string;
   max: string;
   layer: string;
-  rule_kind: string;
-  rule_param: string;
   cloIds: string;
   level_score: string;
   level_label: string;
@@ -35,8 +30,7 @@ type CsvRow = {
 };
 
 /**
- * คอลัมน์ที่ต้องมี — layer / rule_kind / rule_param เป็นตัวเลือก
- * ไม่มีคอลัมน์ layer = ทุกเกณฑ์เป็น 'llm' (ตรวจด้วย agent) · rule_kind/rule_param ใช้เฉพาะ layer = rule
+ * คอลัมน์ที่ต้องมี — layer เป็นตัวเลือก (ไม่มี = ทุกเกณฑ์เป็น 'agent')
  */
 const EXPECTED_HEADERS = [
   'criterion_id',
@@ -92,9 +86,7 @@ export function parseCsvRubric(csvText: string, assignment = 'Assignment'): Rubr
       criterion_name: cell(cols, 'criterion_name'),
       weight: cell(cols, 'weight'),
       max: cell(cols, 'max'),
-      layer: cell(cols, 'layer') || 'llm',
-      rule_kind: cell(cols, 'rule_kind'),
-      rule_param: cell(cols, 'rule_param'),
+      layer: cell(cols, 'layer') || 'agent',
       cloIds: (cols[headerIdx.cloIds] || '').trim(),
       level_score: cell(cols, 'level_score'),
       level_label: cell(cols, 'level_label'),
@@ -120,8 +112,6 @@ export function parseCsvRubric(csvText: string, assignment = 'Assignment'): Rubr
           weight: row.weight,
           max: row.max,
           layer: row.layer,
-          rule_kind: row.rule_kind,
-          rule_param: row.rule_param,
           cloIds: row.cloIds,
         },
         levels: [level],
@@ -132,10 +122,7 @@ export function parseCsvRubric(csvText: string, assignment = 'Assignment'): Rubr
   const criteria: Criterion[] = [];
   for (const [, entry] of criterionMap) {
     const m = entry.meta;
-    const layer = m.layer as 'rule' | 'llm';
-    if (layer !== 'rule' && layer !== 'llm') {
-      throw new Error(`เกณฑ์ ${m.criterion_id}: layer ต้องเป็น "rule" หรือ "llm" (ได้ "${m.layer}")`);
-    }
+    const layer = parseLayer(m.criterion_id, m.layer);
 
     const criterion: Criterion = {
       id: m.criterion_id,
@@ -151,10 +138,6 @@ export function parseCsvRubric(csvText: string, assignment = 'Assignment'): Rubr
             .filter(Boolean)
         : [],
     };
-
-    if (layer === 'rule') {
-      criterion.rule = parseRuleSpec(m.rule_kind, m.rule_param);
-    }
 
     criteria.push(criterion);
   }
@@ -173,17 +156,15 @@ export function parseCsvRubric(csvText: string, assignment = 'Assignment'): Rubr
   };
 }
 
-function parseRuleSpec(kind: string, param: string): RuleSpec {
-  switch (kind) {
-    case 'contrast':
-      return { kind: 'contrast', min: Number(param) };
-    case 'min-font-size':
-      return { kind: 'min-font-size', minPt: Number(param) };
-    case 'required-frames':
-      return { kind: 'required-frames', names: param.split(';').map((s) => s.trim()) };
-    default:
-      throw new Error(`ไม่รู้จัก rule_kind: "${kind}"`);
+/** layer: agent | human — "llm" คือชื่อเดิมของ agent (รับไว้เพื่อ CSV เก่า), "rule" ถูกยกเลิกแล้ว */
+function parseLayer(criterionId: string, raw: string): Layer {
+  const v = raw.toLowerCase();
+  if (v === 'agent' || v === 'llm') return 'agent';
+  if (v === 'human') return 'human';
+  if (v === 'rule') {
+    throw new Error(`เกณฑ์ ${criterionId}: layer "rule" (ตรวจด้วยโค้ดล้วน) ถูกยกเลิกแล้ว — ใช้ "agent" หรือ "human"`);
   }
+  throw new Error(`เกณฑ์ ${criterionId}: layer ต้องเป็น "agent" หรือ "human" (ได้ "${raw}")`);
 }
 
 /** แยก CSV ทั้งก้อนเป็นแถว/ช่อง — รองรับ "..." ที่มี , หรือขึ้นบรรทัดใหม่ และ "" แทนเครื่องหมายคำพูด */

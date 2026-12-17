@@ -101,7 +101,7 @@ describe('evaluateGrading', () => {
         name: 'เกณฑ์ 1',
         weight: 0.5,
         max: 4,
-        layer: 'llm',
+        layer: 'agent',
         levels: [
           { score: 1, label: 'ปรับปรุง', anchor: 'test' },
           { score: 2, label: 'พอใช้', anchor: 'test' },
@@ -115,7 +115,7 @@ describe('evaluateGrading', () => {
         name: 'เกณฑ์ 2',
         weight: 0.5,
         max: 4,
-        layer: 'llm',
+        layer: 'agent',
         levels: [
           { score: 1, label: 'ปรับปรุง', anchor: 'test' },
           { score: 2, label: 'พอใช้', anchor: 'test' },

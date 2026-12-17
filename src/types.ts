@@ -7,13 +7,11 @@
 
 // ───────────────────────── rubric ─────────────────────────
 
-/** ใครเป็นคนตัดสินเกณฑ์ข้อนี้ — เป็นการตัดสินใจของอาจารย์ตอนสร้าง rubric ไม่ใช่ของระบบ */
-export type Layer = 'rule' | 'llm';
-
-export type RuleSpec =
-  | { kind: 'contrast'; min: number }
-  | { kind: 'min-font-size'; minPt: number }
-  | { kind: 'required-frames'; names: string[] };
+/**
+ * ใครเป็นคนตัดสินเกณฑ์ข้อนี้ — เป็นการตัดสินใจของอาจารย์ตอนสร้าง rubric ไม่ใช่ของระบบ
+ * agent = criterion agent ตรวจด้วย tools · human = อาจารย์ตรวจเองเท่านั้น (ไม่เรียก agent)
+ */
+export type Layer = 'agent' | 'human';
 
 export type Level = {
   score: number;
@@ -30,8 +28,6 @@ export type Criterion = {
   max: number;
   layer: Layer;
   levels: Level[];
-  /** มีเฉพาะเกณฑ์ layer === 'rule' */
-  rule?: RuleSpec;
   cloIds: string[];
 };
 
@@ -57,7 +53,7 @@ export type CriterionScore = {
   reason: string;
   evidence: Evidence[];
   /** ใครให้คะแนนนี้ — ค่านี้คือหัวใจของการสืบย้อนตาม TABEE 1.7 */
-  source: 'rule' | 'llm' | 'instructor';
+  source: 'llm' | 'instructor';
   /** ชื่อโมเดล/กฎที่ใช้ เก็บไว้เพื่อให้รู้ว่าคะแนนนี้มาจากระบบเวอร์ชันไหน */
   producedBy: string;
   /** agent ตรวจไม่ได้/หลักฐานไม่พอ/ยังไม่มี agent ของเกณฑ์นี้ → ต้องให้อาจารย์ตรวจเอง (ไม่นับในคะแนนรวม) */

@@ -72,6 +72,21 @@ export async function agentGrade(input: AgentGradeInput): Promise<AgentGradeOutp
   const toolCalls: NonNullable<GradingRecord['toolCalls']> = [];
 
   for (const criterion of rubric.criteria) {
+    if (criterion.layer === 'human') {
+      log('agent', `${criterion.id}: layer = human → ให้อาจารย์ตรวจเอง (ไม่เรียก agent)`);
+      scores.push({
+        criterionId: criterion.id,
+        score: 0,
+        reason: 'เกณฑ์นี้ rubric กำหนดให้อาจารย์ตรวจเท่านั้น',
+        evidence: [],
+        source: 'instructor',
+        producedBy: 'none',
+        needsHuman: true,
+        agentStatus: 'human-only',
+      });
+      continue;
+    }
+
     const factory = getAgentFactory(criterion.id);
     if (!factory) {
       log('agent', `${criterion.id}: ยังไม่มี agent ของเกณฑ์นี้ → ให้อาจารย์ตรวจเอง`);
