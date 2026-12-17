@@ -1,4 +1,4 @@
-import type { NodeIndex, NodeRecord } from '../main/adapter/node-index.ts';
+import type { NodeIndex, NodeRecord } from '../../main/adapter/node-index.ts';
 import type { AgentTool } from './tool-types.ts';
 
 /**

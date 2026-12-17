@@ -8,7 +8,7 @@
     "node": ">=22.6.0"
   },
   "scripts": {
-    "server": "node --experimental-strip-types --env-file=.env src/server.ts",
+    "server": "node --experimental-strip-types --env-file=.env src/main/web/server.ts",
     "test": "node --experimental-strip-types --test test/*.test.ts"
   }
 }

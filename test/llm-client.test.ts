@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { OpenAICompatAgentLLM } from '../src/agents/llm-client.ts';
-import type { AgentTool } from '../src/tools/index.ts';
+import { OpenAICompatAgentLLM } from '../src/agent/C4/llm-client.ts';
+import type { AgentTool } from '../src/agent/tools/index.ts';
 
 const tool: AgentTool = {
   name: 'list_frames',

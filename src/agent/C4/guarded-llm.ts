@@ -1,4 +1,4 @@
-import { assertClean } from '../anonymize.ts';
+import { assertClean } from '../../main/anonymize.ts';
 import type { AgentTool } from '../tools/index.ts';
 import type { AgentChatMessage, AgentLLM, LlmTurn, ToolChoice } from './llm-client.ts';
 

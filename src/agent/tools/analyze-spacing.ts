@@ -1,4 +1,4 @@
-import type { NodeIndex, NodeRecord } from '../main/adapter/node-index.ts';
+import type { NodeIndex, NodeRecord } from '../../main/adapter/node-index.ts';
 import type { AgentTool, SpacingAnalysis, SpacingReport } from './tool-types.ts';
 import { ALIGN_TOLERANCE_PX } from './tool-types.ts';
 

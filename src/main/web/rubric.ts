@@ -1,4 +1,4 @@
-import type { Criterion, Rubric, RuleSpec } from './types.ts';
+import type { Criterion, Rubric, RuleSpec } from '../../types.ts';
 
 /**
  * แปลง CSV rubric → Rubric object

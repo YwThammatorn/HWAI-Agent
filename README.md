@@ -11,14 +11,6 @@
 - `layer` / `rule_kind` / `rule_param` ใน rubric CSV ยังอ่านได้ แต่ `agentGrade()` ยังไม่มีชั้นกฎ — ทุกเกณฑ์ไปทาง registry ของ agent
 - evaluation module ยังไม่ได้ทดสอบกับงานกลุ่ม และเมตริกยังไม่ได้ตรวจด้วยการคำนวณมือ
 - figma url ต้องมี `node-id` (คลิกเลือก frame แล้ว Copy link to selection)
-- **หลังจัดโฟลเดอร์ใหม่ (commit `rearrange file structure`) ยังมี import path ที่ยังไม่ได้แก้ — `npm run server` และ `npm test` ยังรันไม่ผ่าน:**
-  - `package.json` script `server` ยังชี้ `src/server.ts` (ไฟล์จริงอยู่ที่ `src/main/web/server.ts`)
-  - `server.ts`: `PUBLIC_DIR` ยังชี้ `../src/public` (ไฟล์จริงอยู่ที่ `src/main/web/public/`)
-  - `src/main/web/rubric.ts` import `./types.ts` (ควรเป็น `../../types.ts`)
-  - `src/agent/C4/criterion-agent.ts` import `../main/...`, `../types.ts` (ควรขึ้นไปอีกชั้น: `../../main/...`, `../../types.ts`)
-  - `src/agent/C4/guarded-llm.ts` import `../anonymize.ts` (ควรเป็น `../../main/anonymize.ts`)
-  - `src/agent/tools/*.ts` import `../main/adapter/node-index.ts` (ควรเป็น `../../main/adapter/node-index.ts`)
-  - `test/*.test.ts` ยังอ้าง path เดิม (`src/agents/`, `src/C4/`, `src/tools/`, `src/rubric.ts`, `src/evaluation.ts` ฯลฯ)
 
 ## เริ่มต้นใช้งาน
 

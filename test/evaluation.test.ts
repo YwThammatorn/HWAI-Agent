@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseGroundTruthCsv } from '../src/ground-truth.ts';
-import { evaluateGrading, exportEvaluationToCSV, exportDetailedCSV } from '../src/evaluation.ts';
+import { parseGroundTruthCsv } from '../src/main/web/ground-truth.ts';
+import { evaluateGrading, exportEvaluationToCSV, exportDetailedCSV } from '../src/main/web/eval/evaluation.ts';
 import type { GradingRecord, Rubric } from '../src/types.ts';
 
 // ══════════════════════════════════════════════════════════════════

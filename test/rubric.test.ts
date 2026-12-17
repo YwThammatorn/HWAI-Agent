@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCsvRubric } from '../src/rubric.ts';
+import { parseCsvRubric } from '../src/main/web/rubric.ts';
 
 test('parseCsvRubric — ไม่มีคอลัมน์ layer/rule_kind/rule_param ก็ได้ (ทุกเกณฑ์เป็น llm)', () => {
   const csv = [
