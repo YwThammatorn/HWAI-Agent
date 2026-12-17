@@ -148,7 +148,7 @@ test('runC4LayoutAgent — โมเดลเลือก tools เอง สร
   const score = c4ResultToCriterionScore(result, index);
   assert.equal(score.criterionId, 'C4');
   assert.equal(score.score, 2);
-  assert.equal(score.source, 'llm');
+  assert.equal(score.source, 'agent');
   assert.equal(score.needsHuman, false);
   assert.match(score.evidence[0].frameId, /^0:1$/);
 });
@@ -200,7 +200,7 @@ test('rubric C4 — ตรงกับ UXUI_Final_Rubric.xlsx (id, น้ำห�
   assert.equal(C4_CRITERION.max, 3);
   assert.deepEqual(C4_CRITERION.cloIds, ['CLO1', 'CLO3']);
   assert.deepEqual(C4_CRITERION.levels.map((l) => l.score).sort(), [0, 1, 2, 3]);
-  assert.equal(C4_CRITERION.layer, 'llm');
+  assert.equal(C4_CRITERION.layer, 'agent');
   // การแปลงเชิงเส้นตาม guide: level 2 → 2/3 × 10 ≈ 6.67
   assert.equal(Math.round((2 / 3) * 10 * 100) / 100, 6.67);
 });

@@ -8,7 +8,7 @@
 
 - ตอนนี้มี agent เฉพาะเกณฑ์ **C4** (Layout, Spacing & Alignment) — เกณฑ์อื่นใน rubric จะได้ `needs-human` (ให้อาจารย์ตรวจเอง)
 - รับเฉพาะชิ้นงาน **Figma Link** (ยังไม่รองรับ PDF / รูปภาพ)
-- `layer` / `rule_kind` / `rule_param` ใน rubric CSV ยังอ่านได้ แต่ `agentGrade()` ยังไม่มีชั้นกฎ — ทุกเกณฑ์ไปทาง registry ของ agent
+- ยกเลิกชั้นกฎ (ตรวจด้วยโค้ดล้วน) ของ pipeline เก่าแล้ว: ไม่มี `rule_kind` / `rule_param` / `RuleSpec` — `layer` เหลือ `agent` (ให้ agent ตรวจ) หรือ `human` (อาจารย์ตรวจเอง ไม่เรียก agent)
 - evaluation module ยังไม่ได้ทดสอบกับงานกลุ่ม และเมตริกยังไม่ได้ตรวจด้วยการคำนวณมือ
 - figma url ต้องมี `node-id` (คลิกเลือก frame แล้ว Copy link to selection)
 
@@ -240,17 +240,17 @@ node --experimental-strip-types --env-file=.env src/agent/C4/c4-demo.ts \
 ## รูปแบบ CSV Rubric
 
 ```csv
-criterion_id,criterion_name,weight,max,layer,rule_kind,rule_param,cloIds,level_score,level_label,level_anchor
-C3,ลำดับสายตา,0.5,3,llm,,,CLO2;CLO3,0,ไม่ผ่าน,ไม่มีลำดับความสำคัญ
-C3,ลำดับสายตา,0.5,3,llm,,,CLO2;CLO3,3,ดีมาก,ทุกหน้ามีจุดนำสายตาเดียว
-C4,"Layout, Spacing & Alignment",0.5,3,llm,,,CLO1;CLO3,0,ไม่ผ่าน,ขาดระบบ Layout อย่างชัดเจน
-C4,"Layout, Spacing & Alignment",0.5,3,llm,,,CLO1;CLO3,3,ดีมาก,ระยะห่างสม่ำเสมอทั่วทั้งแอป
+criterion_id,criterion_name,weight,max,layer,cloIds,level_score,level_label,level_anchor
+C3,ลำดับสายตา,0.5,3,agent,CLO2;CLO3,0,ไม่ผ่าน,ไม่มีลำดับความสำคัญ
+C3,ลำดับสายตา,0.5,3,agent,CLO2;CLO3,3,ดีมาก,ทุกหน้ามีจุดนำสายตาเดียว
+C4,"Layout, Spacing & Alignment",0.5,3,agent,CLO1;CLO3,0,ไม่ผ่าน,ขาดระบบ Layout อย่างชัดเจน
+C4,"Layout, Spacing & Alignment",0.5,3,agent,CLO1;CLO3,3,ดีมาก,ระยะห่างสม่ำเสมอทั่วทั้งแอป
 ```
 
 - คอลัมน์ที่ต้องมี: `criterion_id, criterion_name, weight, max, cloIds, level_score, level_label, level_anchor`
-- `layer`, `rule_kind`, `rule_param` เป็นตัวเลือก (ไม่มี `layer` = ทุกเกณฑ์เป็น `llm`) — ปัจจุบันยังไม่มีชั้นกฎใน `agentGrade()`
-- `rule_kind`: `contrast` / `min-font-size` / `required-frames`; `rule_param`: ตัวเลข หรือชื่อเฟรมคั่นด้วย `;`
-- `cloIds` รองรับชื่อ header `cloIds`, `clo_ids`, `clos`, `clo`, `clo_id`; ค่าคั่นด้วย `;`
+- `layer` เป็นตัวเลือก: `agent` (ค่าเริ่มต้น) หรือ `human` (อาจารย์ตรวจเอง → `needs-human`, สถานะ `human-only`); `rule` ถูกปฏิเสธ
+- CSV เก่าที่ยังมีคอลัมน์ `rule_kind` / `rule_param` อ่านได้ — คอลัมน์ถูกข้าม
+- header ของ CLO ใช้ชื่อ `cloIds` เท่านั้น (ไม่สนตัวพิมพ์เล็ก/ใหญ่); ค่าคั่นด้วย `;`
 - เกณฑ์เดียวกันมีหลายแถว (คนละ `level_score`); anchor ที่ขึ้นบรรทัดใหม่ในเครื่องหมายคำพูด (จาก Excel) อ่านได้
 - น้ำหนักรวมต้องเท่ากับ 1.0
 - ในตัวอย่างนี้ C3 ยังไม่มี agent → ได้ `needs-human`

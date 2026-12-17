@@ -35,7 +35,7 @@ export const C4_CRITERION: Criterion = {
   weight: 10,
   /** ระดับคะแนนสูงสุดของสเกล 0–3 (การแปลงเชิงเส้น: level 2 → 2/3×10 ≈ 6.67 คะแนน) */
   max: 3,
-  layer: 'llm',
+  layer: 'agent',
   levels: [
     {
       score: 0,
