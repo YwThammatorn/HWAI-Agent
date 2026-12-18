@@ -223,7 +223,7 @@ export class OpenAICompatAgentLLM implements AgentLLM {
         if (!(err instanceof LlmHttpError) || err.status !== 429 || attempt >= this.#maxAttempts) throw err;
         const waitSec = rateLimitWaitSec(err, attempt - 1);
         console.warn(
-          `  ⏳ 429 rate limit — รอ ${Math.ceil(waitSec)} วินาที แล้วลองใหม่ (ครั้งที่ ${attempt + 1}/${this.#maxAttempts})`,
+          `  ⏳ 429 rate limit (TPM เต็ม) — รอ ${Math.ceil(waitSec)} วินาที แล้วลองใหม่ (ครั้งที่ ${attempt + 1}/${this.#maxAttempts})`,
         );
         await this.#sleep(waitSec * 1000);
       }
