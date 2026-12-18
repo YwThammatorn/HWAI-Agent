@@ -17,6 +17,10 @@ export class GuardedAgentLLM implements AgentLLM {
     this.name = inner.name;
   }
 
+  usageSummary() {
+    return this.#inner.usageSummary?.();
+  }
+
   async chat(messages: AgentChatMessage[], tools: AgentTool[], toolChoice?: ToolChoice): Promise<LlmTurn> {
     assertClean(JSON.stringify(messages), this.#forbidden);
     return this.#inner.chat(messages, tools, toolChoice);
