@@ -133,9 +133,9 @@ function sharedPacer(key: string, limit: number): TokenPacer {
   return p;
 }
 
-/** ประมาณ token ของ request: ไทยราว 1 token ต่อ ~2 ตัวอักษร (เผื่อไว้) + max_tokens ที่ Groq อาจจองไว้ */
+/** ประมาณ token ของ request: ผสมไทย/JSON ราว 1 token ต่อ ~3 ตัวอักษร (ปรับจริงด้วย usage หลังตอบ) + max_tokens ที่ Groq อาจจองไว้ */
 export function estimateRequestTokens(bodyChars: number, maxTokens: number): number {
-  return Math.ceil(bodyChars / 2) + maxTokens;
+  return Math.ceil(bodyChars / 3) + maxTokens;
 }
 
 export type OpenAICompatOptions = {
@@ -148,7 +148,7 @@ export type OpenAICompatOptions = {
   timeoutMs?: number;
   /** เพดาน token ของคำตอบ (ค่าเริ่มต้น 1024 — คำตอบเราเป็น JSON สั้น ๆ; ยิ่งน้อยยิ่งจองโควตา TPM น้อย) */
   maxTokens?: number;
-  /** โควตา TPM ของโฮสต์ที่ตั้งไว้ให้ pacing (0/ไม่ใส่ = ไม่คุมล่วงหน้า) — ใช้ 85% ของค่านี้จริง */
+  /** โควตา TPM ของโฮสต์ที่ตั้งไว้ให้ pacing (0/ไม่ใส่ = ไม่คุมล่วงหน้า) — ใช้ 90% ของค่านี้จริง */
   tpmLimit?: number;
   /** ลองใหม่เมื่อโดน 429 สูงสุดกี่ครั้งรวมครั้งแรก (ค่าเริ่มต้น 5) */
   maxAttempts?: number;
@@ -177,7 +177,7 @@ export class OpenAICompatAgentLLM implements AgentLLM {
     this.#maxTokens = opts.maxTokens ?? 1024;
     this.#maxAttempts = opts.maxAttempts ?? 5;
     this.#sleep = opts.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms)));
-    const budget = Math.floor((opts.tpmLimit ?? 0) * 0.85);
+    const budget = Math.floor((opts.tpmLimit ?? 0) * 0.9);
     this.#pacer = opts.sleep
       ? new TokenPacer(budget, opts.sleep)
       : sharedPacer(`${this.#baseUrl}|${this.#model}|${this.#apiKey ?? ''}`, budget);
