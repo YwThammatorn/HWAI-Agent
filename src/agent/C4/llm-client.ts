@@ -134,8 +134,9 @@ function sharedPacer(key: string, limit: number): TokenPacer {
 }
 
 /** ประมาณ token ของ request: ผสมไทย/JSON ราว 1 token ต่อ ~3 ตัวอักษร (ปรับจริงด้วย usage หลังตอบ) + max_tokens ที่ Groq อาจจองไว้ */
-export function estimateRequestTokens(bodyChars: number, maxTokens: number): number {
-  return Math.ceil(bodyChars / 3) + maxTokens;
+export function estimateRequestTokens(bodyChars: number, _maxTokens = 0): number {
+  // Groq จำกัดที่ ITPM (input tokens ต่อนาที) — max_tokens ไม่ถูกนับ จึงประมาณจากขนาด request อย่างเดียว
+  return Math.ceil(bodyChars / 3);
 }
 
 export type OpenAICompatOptions = {
@@ -265,13 +266,13 @@ export class OpenAICompatAgentLLM implements AgentLLM {
     }
 
     const json = (await res.json()) as {
-      usage?: { total_tokens?: number };
+      usage?: { prompt_tokens?: number };
       choices: { message: { content: string | null; tool_calls?: {
         id: string;
         function: { name: string; arguments: string };
       }[] } }[];
     };
-    settle(json.usage?.total_tokens ?? 0); // แทนค่าประมาณด้วยค่าจริงที่ API รายงาน
+    settle(json.usage?.prompt_tokens ?? 0); // แทนค่าประมาณด้วย input token จริงที่ API รายงาน
     const msg = json.choices[0]?.message;
     return {
       content: msg?.content ?? null,
@@ -286,7 +287,7 @@ export class OpenAICompatAgentLLM implements AgentLLM {
 
 export class GroqAgentLLM extends OpenAICompatAgentLLM {
   constructor(apiKey: string, model = 'qwen/qwen3.8-27b', timeoutMs = 120_000) {
-    // AGENT_TPM_LIMIT: โควตา TPM ของ org (Groq docs: qwen3.8-27b = 8000) — ค่าเริ่มต้น 0 = ปิด pacing (ใช้ retry-after แทน)
+    // AGENT_TPM_LIMIT: โควตา TPM ของ org (ที่เห็นจริง: ITPM 7000 ของ qwen3.8-27b ในแผน on_demand) — ค่าเริ่มต้น 0 = ปิด pacing (ใช้ retry-after แทน)
     const tpm = Number(process.env.AGENT_TPM_LIMIT ?? 0);
     super({
       name: `groq-agent:${model}`,
