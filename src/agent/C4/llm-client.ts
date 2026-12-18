@@ -286,15 +286,15 @@ export class OpenAICompatAgentLLM implements AgentLLM {
 
 export class GroqAgentLLM extends OpenAICompatAgentLLM {
   constructor(apiKey: string, model = 'qwen/qwen3.8-27b', timeoutMs = 120_000) {
-    // AGENT_TPM_LIMIT: โควตา TPM ของ org (Groq docs: qwen3.8-27b = 8000) — 0 = ปิด pacing
-    const tpm = Number(process.env.AGENT_TPM_LIMIT ?? 8000);
+    // AGENT_TPM_LIMIT: โควตา TPM ของ org (Groq docs: qwen3.8-27b = 8000) — ค่าเริ่มต้น 0 = ปิด pacing (ใช้ retry-after แทน)
+    const tpm = Number(process.env.AGENT_TPM_LIMIT ?? 0);
     super({
       name: `groq-agent:${model}`,
       baseUrl: 'https://api.groq.com/openai',
       model,
       apiKey,
       timeoutMs,
-      tpmLimit: Number.isFinite(tpm) ? tpm : 8000,
+      tpmLimit: Number.isFinite(tpm) ? tpm : 0,
       maxTokens: Number(process.env.AGENT_MAX_TOKENS) > 0 ? Number(process.env.AGENT_MAX_TOKENS) : undefined,
     });
   }
