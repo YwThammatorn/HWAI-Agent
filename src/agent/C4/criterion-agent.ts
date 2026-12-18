@@ -137,7 +137,7 @@ export async function runCriterionAgent(
 ): Promise<CriterionAgentResult> {
   const maxToolCalls = config.maxToolCalls ?? 8;
   const maxResultChars = config.maxResultChars ?? 15_000;
-  const maxWallMs = config.maxWallMs ?? 420_000 /* รวมเวลารอ pacing ของ TPM 8K */;
+  const maxWallMs = config.maxWallMs ?? 180_000;
   const startedAt = Date.now();
 
   const toolCalls: CriterionAgentResult['tool_calls'] = [];
