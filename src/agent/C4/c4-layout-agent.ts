@@ -6,6 +6,7 @@ import { runCriterionAgent, agentResultToCriterionScore } from './criterion-agen
 import type { AgentLLM } from './llm-client.ts';
 import { analyzeSpacingTool } from '../tools/analyze-spacing.ts';
 import type { SpacingAnalysis } from '../tools/tool-types.ts';
+import { gapsBetween } from '../tools/geometry.ts';
 
 /**
  * ════════════════════════════════════════════════════════════════════
@@ -213,28 +214,6 @@ export function validateC4Submit(args: Record<string, unknown>, index: NodeIndex
   };
 }
 
-/** คำนวณช่องไฟระหว่าง node ที่อ้างเองแบบเป็นคู่เรียงตาม y (แล้ว x) — ใช้เทียบ evidence ที่อ้าง sibling */
-function pairwiseGaps(index: NodeIndex, nodeIds: string[]): number[] {
-  const boxes = nodeIds
-    .map((id) => index.nodes.get(id))
-    .filter((n): n is NonNullable<typeof n> => !!n && !!n.bbox)
-    .map((n) => ({ ...n.bbox! }));
-  if (boxes.length < 2) return [];
-  const out: number[] = [];
-  const byY = [...boxes].sort((a, b) => a.y - b.y);
-  for (let i = 1; i < byY.length; i++) {
-    // นับเฉพาะคู่ที่แนวนอนซ้อนกัน (วัดช่องไฟแนวตั้งได้จริง)
-    const overlapX = Math.min(byY[i].x + byY[i].w, byY[i - 1].x + byY[i - 1].w) - Math.max(byY[i].x, byY[i - 1].x);
-    if (overlapX > 0) out.push(Math.round((byY[i].y - (byY[i - 1].y + byY[i - 1].h)) * 10) / 10);
-  }
-  const byX = [...boxes].sort((a, b) => a.x - b.x);
-  for (let i = 1; i < byX.length; i++) {
-    const overlapY = Math.min(byY[i].y + byY[i].h, byY[i - 1].y + byY[i - 1].h) - Math.max(byY[i].y, byY[i - 1].y);
-    if (overlapY > 0) out.push(Math.round((byX[i].x - (byX[i - 1].x + byX[i - 1].w)) * 10) / 10);
-  }
-  return out;
-}
-
 /** ทำชื่อ property เป็นรูปแบบ canonical หนึ่งเดียว — โมเดลเขียนได้หลายแบบเช่น itemSpacing / item_spacing / items spacing / item spacing */
 function canonicalProperty(property: string): string {
   return property.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -270,7 +249,7 @@ function verifyObservedValues(
     if (!('per_node' in result)) return { ok: false, detail: 'วิเคราะห์ซ้ำไม่สำเร็จ' };
     const found = new Set(result.spacing_values_found);
     // เผื่อกรณีโมเดลอ้างกลุ่ม sibling (ไม่ใช่ผู้ปกครอง): คำนวณช่องไฟระหว่างตัวที่อ้างเอง
-    for (const v of pairwiseGaps(index, nodeIds)) found.add(v);
+    for (const p of gapsBetween(index, nodeIds)) found.add(p.gap);
     for (const v of numbers) {
       // ยอมรับเมื่อค่าที่อ้างมีอยู่ในชุดค่าที่คำนวณได้จริง (tolerance 0.6)
       const hit = [...found].some((f) => Math.abs(f - v) <= VALUE_TOLERANCE);

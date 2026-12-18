@@ -1,4 +1,5 @@
 import type { NodeIndex } from '../../main/adapter/node-index.ts';
+import type { GapPair } from './geometry.ts';
 
 /**
  * ════════════════════════════════════════════════════════════════════
@@ -42,6 +43,10 @@ export type SpacingReport = {
   gaps?: number[];
   /** ช่องไฟแนวนอน (px) — มีเฉพาะ strategy bbox */
   gapsH?: number[];
+  /** ช่องไฟรายคู่ระหว่างลูก (from→to, axis v|h) — มีเฉพาะ strategy bbox; อ้าง node id ทั้งสองตัวเป็นหลักฐานได้ */
+  pairs?: GapPair[];
+  /** จำนวนคู่ทั้งหมดเมื่อ pairs ถูกตัด */
+  pairs_total?: number;
   /** padding รอบขอบ (px) — มีเฉพาะผู้ที่กำหนดไว้ */
   padding?: { left: number; right: number; top: number; bottom: number };
   /** ค่าที่พบแยกกันหลายค่า (round ทศนิยม 1) — ค่ามากกว่า 1 ชุดคือจุดที่ต้องดู */
