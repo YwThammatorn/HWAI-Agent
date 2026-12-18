@@ -231,6 +231,19 @@ export class OpenAICompatAgentLLM implements AgentLLM {
     }
   }
 
+  /** log สถิติต่อ request (แค่ console — ไม่เข้ารายงาน) */
+  #stats = { requests: 0, input: 0, output: 0 };
+  #logUsage(input?: number, output?: number): void {
+    this.#stats.requests++;
+    this.#stats.input += input ?? 0;
+    this.#stats.output += output ?? 0;
+    const { requests, input: i, output: o } = this.#stats;
+    console.log(
+      `  📊 request #${requests}: input ${input ?? '?'} · output ${output ?? '?'} token` +
+        ` | สะสม input ${i} · output ${o}`,
+    );
+  }
+
   async #chatOnce(
     messages: AgentChatMessage[],
     tools: AgentTool[],
@@ -266,12 +279,13 @@ export class OpenAICompatAgentLLM implements AgentLLM {
     }
 
     const json = (await res.json()) as {
-      usage?: { prompt_tokens?: number };
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
       choices: { message: { content: string | null; tool_calls?: {
         id: string;
         function: { name: string; arguments: string };
       }[] } }[];
     };
+    this.#logUsage(json.usage?.prompt_tokens, json.usage?.completion_tokens);
     settle(json.usage?.prompt_tokens ?? 0); // แทนค่าประมาณด้วย input token จริงที่ API รายงาน
     const msg = json.choices[0]?.message;
     return {
