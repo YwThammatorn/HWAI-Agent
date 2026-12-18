@@ -120,6 +120,15 @@ async function run(): Promise<void> {
   console.log(`  reason:         ${result.reason}`);
   console.log(`  coverage:       ${result.coverage.frames_inspected}/${result.coverage.frames_total} หน้าจอ`);
   console.log(`  เวลาที่ใช้:        ${(elapsed / 1000).toFixed(1)} วินาที`);
+  const u = llm.usageSummary();
+  if (u) {
+    // log บนหน้าจอเท่านั้น — ไม่บันทึกลงไฟล์รายงาน
+    console.log(
+      `  📊 ใช้ LLM: ${u.requests} request (สำเร็จ ${u.succeeded} · 429 ${u.rateLimited} · error อื่น ${u.otherErrors})` +
+        ` | token ที่สำเร็จ input ${u.inputTokens} · output ${u.outputTokens} · รวม ${u.inputTokens + u.outputTokens}` +
+        ` (request ที่ error ไม่มีค่า usage จึงไม่รวม)`,
+    );
+  }
   if (result.notes?.length) console.log(`  notes:          ${result.notes.join(' · ')}`);
 
   console.log('  evidence:');

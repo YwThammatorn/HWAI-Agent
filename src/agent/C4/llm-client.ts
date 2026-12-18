@@ -29,8 +29,22 @@ export type LlmTurn = {
   tool_calls: { id: string; name: string; arguments: string }[];
 };
 
+/** สถิติการเรียก LLM ตลอดอายุ instance — ไว้ log ตอนจบ CLI (ไม่เข้ารายงาน) */
+export type LlmUsageSummary = {
+  /** request ที่ส่งจริงทั้งหมด รวมที่โดน 429/400 */
+  requests: number;
+  succeeded: number;
+  rateLimited: number;
+  otherErrors: number;
+  /** นับเฉพาะ request ที่สำเร็จ (error ไม่มี usage) */
+  inputTokens: number;
+  outputTokens: number;
+};
+
 export interface AgentLLM {
   readonly name: string;
+  /** (ถ้ามี) สถิติ request/token สะสม */
+  usageSummary?(): LlmUsageSummary;
   chat(
     messages: AgentChatMessage[],
     tools: AgentTool[],
@@ -231,16 +245,20 @@ export class OpenAICompatAgentLLM implements AgentLLM {
     }
   }
 
-  /** log สถิติต่อ request (แค่ console — ไม่เข้ารายงาน) */
-  #stats = { requests: 0, input: 0, output: 0 };
+  /** สถิติสะสม + log ต่อ request (console เท่านั้น — ไม่เข้ารายงาน) */
+  #stats: LlmUsageSummary = { requests: 0, succeeded: 0, rateLimited: 0, otherErrors: 0, inputTokens: 0, outputTokens: 0 };
+
+  usageSummary(): LlmUsageSummary {
+    return { ...this.#stats };
+  }
+
   #logUsage(input?: number, output?: number): void {
-    this.#stats.requests++;
-    this.#stats.input += input ?? 0;
-    this.#stats.output += output ?? 0;
-    const { requests, input: i, output: o } = this.#stats;
+    this.#stats.succeeded++;
+    this.#stats.inputTokens += input ?? 0;
+    this.#stats.outputTokens += output ?? 0;
     console.log(
-      `  📊 request #${requests}: input ${input ?? '?'} · output ${output ?? '?'} token` +
-        ` | สะสม input ${i} · output ${o}`,
+      `  📊 request #${this.#stats.requests}: input ${input ?? '?'} · output ${output ?? '?'} token` +
+        ` | สะสม input ${this.#stats.inputTokens} · output ${this.#stats.outputTokens}`,
     );
   }
 
@@ -264,6 +282,7 @@ export class OpenAICompatAgentLLM implements AgentLLM {
     const payload = JSON.stringify(body);
     // รอก่อนส่งถ้าจะเกินโควตา token ต่อนาที (ถ้าตั้ง tpmLimit)
     const settle = await this.#pacer.reserve(estimateRequestTokens(payload.length, this.#maxTokens));
+    this.#stats.requests++;
     const res = await fetch(`${this.#baseUrl}/v1/chat/completions`, {
       method: 'POST',
       headers,
@@ -272,6 +291,8 @@ export class OpenAICompatAgentLLM implements AgentLLM {
     });
 
     if (!res.ok) {
+      if (res.status === 429) this.#stats.rateLimited++;
+      else this.#stats.otherErrors++;
       const retryAfter =
         parseDurationSec(res.headers.get('retry-after')) ??
         parseDurationSec(res.headers.get('x-ratelimit-reset-tokens'));

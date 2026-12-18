@@ -125,3 +125,23 @@ test('TokenPacer — ปรับค่าประมาณเป็น usage �
   const off = new TokenPacer(0, async () => { throw new Error('ไม่ควรรอ'); });
   await off.reserve(1_000_000);
 });
+
+test('OpenAICompatAgentLLM — usageSummary นับ request ทั้งที่สำเร็จและโดน 429 พร้อม token', async () => {
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls++;
+    return calls === 1
+      ? new Response('rate limit', { status: 429, headers: { 'retry-after': '1' } })
+      : new Response(JSON.stringify({ usage: { prompt_tokens: 50, completion_tokens: 7 }, choices: [{ message: { content: 'ok' } }] }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const llm = new OpenAICompatAgentLLM({ name: 't', baseUrl: 'http://x', model: 'm', sleep: async () => {} });
+    await llm.chat([{ role: 'user', content: 'hi' }], [tool]);
+    assert.deepEqual(llm.usageSummary(), {
+      requests: 2, succeeded: 1, rateLimited: 1, otherErrors: 0, inputTokens: 50, outputTokens: 7,
+    });
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
