@@ -175,9 +175,10 @@ export function validateC4Submit(args: Record<string, unknown>, index: NodeIndex
     }
 
     // ตรวจค่าที่อ้างกับ snapshot — ถ้าให้ค่ามาต้องให้ตรงค่าที่คำนวณได้
-    const observed = Array.isArray(item.observed_values) ? (item.observed_values as (number | string)[]) : undefined;
-    if (observed !== undefined && observed.length > 0) {
-      const check = verifyObservedValues(index, nodeIds, property, observed);
+    const observedRaw = Array.isArray(item.observed_values) ? (item.observed_values as unknown[]) : undefined;
+    const observed = observedRaw?.map(displayValue);
+    if (observedRaw !== undefined && observedRaw.length > 0) {
+      const check = verifyObservedValues(index, nodeIds, property, observedRaw);
       if (!check.ok) {
         rejected.push({ item: { node_ids: nodeIds, property, observed_values: observed, unit: item.unit as string | undefined }, reason: `ค่าที่อ้างไม่ตรงกับ snapshot: ${check.detail}` });
         continue;
@@ -219,72 +220,118 @@ function canonicalProperty(property: string): string {
   return property.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
+/** ค่าที่โมเดลอ้างหนึ่งค่า — owner = node ที่ควรเป็นเจ้าของค่า (จับคู่ตามลำดับเมื่อจำนวนค่าเท่ากับจำนวน node) */
+type ClaimedValue = { v: number; owner?: string; key?: string };
+
+/**
+ * แตก observed_values เป็นรายค่า — รองรับทั้งตัวเลขตรงๆ และ object เช่น {left:32,right:32}
+ * (โมเดลมักส่ง padding เป็น object); string และค่าที่ไม่ใช่ตัวเลขถูกข้าม
+ */
+function claimedValues(nodeIds: string[], observed: unknown[]): ClaimedValue[] {
+  const paired = observed.length === nodeIds.length;
+  const out: ClaimedValue[] = [];
+  observed.forEach((e, i) => {
+    const owner = paired ? nodeIds[i] : undefined;
+    if (typeof e === 'number' && Number.isFinite(e)) out.push({ v: e, owner });
+    else if (e && typeof e === 'object') {
+      for (const [key, v] of Object.entries(e as Record<string, unknown>)) {
+        if (typeof v === 'number' && Number.isFinite(v)) out.push({ v, owner, key: canonicalProperty(key) });
+      }
+    }
+  });
+  return out;
+}
+
+const near = (a: number, b: number): boolean => Math.abs(a - b) <= VALUE_TOLERANCE;
+
+/** แสดงค่าที่อ้างเป็นข้อความอ่านง่าย (object → "left=32, right=32") ใช้ในรายงานและ note */
+function displayValue(e: unknown): number | string {
+  if (typeof e === 'number' || typeof e === 'string') return e;
+  if (e && typeof e === 'object') {
+    return Object.entries(e as Record<string, unknown>).map(([k, v]) => `${k}=${String(v)}`).join(', ');
+  }
+  return String(e);
+}
+
+/** ค่า spacing จริงที่ node หนึ่งเป็นเจ้าของ: itemSpacing (auto-layout) หรือช่องไฟระหว่างลูกจากพิกัด */
+function spacingValuesOf(index: NodeIndex, id: string): number[] {
+  const n = index.nodes.get(id)!;
+  if (n.itemSpacing !== undefined && n.layoutMode && n.layoutMode !== 'NONE') return [n.itemSpacing];
+  const r = analyzeSpacingTool.execute(index, { node_ids: [id] }) as SpacingAnalysis | { error: string };
+  return 'per_node' in r ? r.spacing_values_found : [];
+}
+
+/** ค่า padding/แนวขอบจริงของ node หนึ่ง; key = left|right|top|bottom ถ้าโมเดลระบุมา */
+function alignmentValuesOf(index: NodeIndex, id: string, key?: string): number[] {
+  const n = index.nodes.get(id)!;
+  const out: number[] = [];
+  if (n.padding) {
+    if (key && key in n.padding) out.push(n.padding[key as keyof typeof n.padding]);
+    else if (!key) out.push(n.padding.left, n.padding.right, n.padding.top, n.padding.bottom);
+  }
+  const r = analyzeSpacingTool.execute(index, { node_ids: [id] }) as SpacingAnalysis | { error: string };
+  if ('per_node' in r) {
+    for (const rep of r.per_node) {
+      if (!key || key === 'left') out.push(...rep.distinct.left);
+      if (!key || key === 'right') out.push(...rep.distinct.right);
+      if (!key || key === 'top') out.push(...rep.distinct.top);
+    }
+  }
+  return out;
+}
+
 /**
  * เทียบค่าที่โมเดลอ้างกับค่าจริงจาก snapshot — ใช้การคำนวณของ analyze_spacing ไม่เชื่อคำพูดโมเดล
  *
- * property ที่ระบบตรวจไม่ได้จะถูกตัดทิ้งเสมอ (​เดิม default ยอมรับ
+ * ทุกค่าที่อ้างต้องตรง (ไม่ใช่แค่ค่าใดค่าหนึ่ง) และถ้าจำนวนค่าเท่ากับจำนวน node จะจับคู่ตามลำดับ
+ * (ค่าที่ i ต้องเป็นของ node ที่ i) — กันกรณีอ้างค่าของ node อื่นมาปนกัน
+ * observed_values เป็น object ได้ เช่น padding {left:32,right:32} (เทียบทีละ key)
+ *
+ * property ที่ระบบตรวจไม่ได้จะถูกตัดทิ้งเสมอ (เดิม default ยอมรับ
  * ทำให้หลักฐานที่อ้างผิด node เจ้าของค่า เช่น items_spacing ของลูก (2:55) ถูกอ้างเป็นของ parent (2:54) หลุดผ่านไปได้)
  */
 function verifyObservedValues(
   index: NodeIndex,
   nodeIds: string[],
   property: string,
-  observed: (number | string)[],
+  observed: unknown[],
 ): { ok: boolean; detail?: string } {
   const canonical = canonicalProperty(property);
-  const numbers = observed.filter((v): v is number => typeof v === 'number');
+  const claims = claimedValues(nodeIds, observed);
+  const shown = claims.length > 0 ? claims.map((c) => (c.key ? `${c.key}=${c.v}` : String(c.v))).join(', ') : '(ว่าง)';
 
-  // ── spacing — ครอบคลุมทุกการสะกด (เทียบกับ itemSpacing ดิบของ auto layout ก่อน แล้วตรวจซ้ำจาก bbox)
+  // ── spacing — ค่าต้องเป็นของ node เจ้าของ: itemSpacing ของ auto layout หรือช่องไฟจากพิกัด (ลูก / ระหว่าง node ที่อ้างเอง)
   if (canonical.includes('spacing') || canonical.includes('gap')) {
-    for (const id of nodeIds) {
-      const n = index.nodes.get(id)!;
-      if (n.itemSpacing !== undefined && n.layoutMode && n.layoutMode !== 'NONE') {
-        if (numbers.some((v) => Math.abs(v - n.itemSpacing!) <= VALUE_TOLERANCE)) return { ok: true };
+    if (claims.length === 0) return { ok: false, detail: `ไม่มีตัวเลขในค่า ${JSON.stringify(observed)} ที่จะเทียบกับ spacing` };
+    const pairs = gapsBetween(index, nodeIds);
+    const bad: string[] = [];
+    for (const c of claims) {
+      const owners = c.owner ? [c.owner] : nodeIds;
+      const found = new Set<number>();
+      for (const id of owners) spacingValuesOf(index, id).forEach((x) => found.add(x));
+      for (const p of pairs) if (!c.owner || p.from === c.owner || p.to === c.owner) found.add(p.gap);
+      if (![...found].some((f) => near(f, c.v))) {
+        bad.push(`${c.v}${c.owner ? ` (node ${c.owner}: ${[...found].join(', ') || 'ไม่มี'})` : ` (ชุดค่าจริง: ${[...found].join(', ') || 'ไม่มี'})`}`);
       }
     }
-    // อาจอ้างระยะที่คำนวณจาก bbox หรือกลุ่ม sibling แทน — คำนวณซ้ำเป็น truth
-    const result = analyzeSpacingTool.execute(index, { node_ids: nodeIds }) as
-      | SpacingAnalysis
-      | { error: string };
-    if (!('per_node' in result)) return { ok: false, detail: 'วิเคราะห์ซ้ำไม่สำเร็จ' };
-    const found = new Set(result.spacing_values_found);
-    // เผื่อกรณีโมเดลอ้างกลุ่ม sibling (ไม่ใช่ผู้ปกครอง): คำนวณช่องไฟระหว่างตัวที่อ้างเอง
-    for (const p of gapsBetween(index, nodeIds)) found.add(p.gap);
-    for (const v of numbers) {
-      // ยอมรับเมื่อค่าที่อ้างมีอยู่ในชุดค่าที่คำนวณได้จริง (tolerance 0.6)
-      const hit = [...found].some((f) => Math.abs(f - v) <= VALUE_TOLERANCE);
-      if (hit) return { ok: true };
-    }
-    return { ok: false, detail: `ค่า ${numbers.join(', ') || '(ว่าง)'} ไม่พบในชุดค่าที่คำนวณได้จริง (${[...found].join(', ') || 'ไม่มี'}) ของ node ${nodeIds.join(', ')}` };
+    if (bad.length === 0) return { ok: true };
+    return { ok: false, detail: `ค่า ${shown} ไม่ตรงกับค่าที่คำนวณได้จริงของ node ${nodeIds.join(', ')} — ไม่ตรง: ${bad.join('; ')}` };
   }
 
-  // ── alignment / padding — distinct ขอบซ้าย/ขวา/บน + padding ของ auto layout
+  // ── alignment / padding — ขอบซ้าย/ขวา/บนที่ต่างกัน + padding ของ auto layout (object เทียบทีละ key)
   if (canonical.includes('align') || canonical.includes('padding') || canonical.includes('left') || canonical.includes('right') || canonical.includes('top')) {
-    const result = analyzeSpacingTool.execute(index, { node_ids: nodeIds }) as
-      | SpacingAnalysis
-      | { error: string };
-    if (!('per_node' in result)) return { ok: false, detail: 'วิเคราะห์ซ้ำไม่สำเร็จ' };
-    const found = new Set<number>();
-    for (const r of result.per_node) {
-      r.distinct.left.forEach((v) => found.add(v));
-      r.distinct.right.forEach((v) => found.add(v));
-      r.distinct.top.forEach((v) => found.add(v));
+    if (claims.length === 0) return { ok: false, detail: `ไม่มีตัวเลขในค่า ${JSON.stringify(observed)} ที่จะเทียบกับ padding/alignment` };
+    const bad: string[] = [];
+    for (const c of claims) {
+      const owners = c.owner ? [c.owner] : nodeIds;
+      const found = new Set<number>();
+      for (const id of owners) alignmentValuesOf(index, id, c.key).forEach((x) => found.add(x));
+      if (![...found].some((f) => near(f, c.v))) {
+        bad.push(`${c.key ? `${c.key}=` : ''}${c.v}${c.owner ? ` (node ${c.owner}: ${[...found].join(', ') || 'ไม่มี'})` : ''}`);
+      }
     }
-    for (const v of numbers) {
-      const hit = [...found].some((f) => Math.abs(f - v) <= VALUE_TOLERANCE);
-      if (hit) return { ok: true };
-    }
-    // padding อ้างจาก auto layout ได้ด้วย
-    for (const id of nodeIds) {
-      const n = index.nodes.get(id)!;
-      if (n.padding && numbers.some((v) =>
-        Math.abs(v - n.padding!.left) <= VALUE_TOLERANCE ||
-        Math.abs(v - n.padding!.right) <= VALUE_TOLERANCE ||
-        Math.abs(v - n.padding!.top) <= VALUE_TOLERANCE ||
-        Math.abs(v - n.padding!.bottom) <= VALUE_TOLERANCE,
-      )) return { ok: true };
-    }
-    return { ok: false, detail: `ค่า ${numbers.join(', ') || '(ว่าง)'} ไม่พบในค่าแนว/padding ที่คำนวณได้จริงของ node ${nodeIds.join(', ')}` };
+    if (bad.length === 0) return { ok: true };
+    return { ok: false, detail: `ค่า ${shown} ไม่ตรงกับค่าแนว/padding ที่คำนวณได้จริงของ node ${nodeIds.join(', ')} — ไม่ตรง: ${bad.join('; ')}` };
   }
 
   // ── size / bbox — เทียบตัวเลขกับขนาดจริงจาก absoluteBoundingBox ใน snapshot (ทำได้แม้ยังไม่มี itemSpacing)
