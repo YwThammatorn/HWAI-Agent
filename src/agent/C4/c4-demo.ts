@@ -15,12 +15,12 @@ import { nodeDescriptor } from '../../main/adapter/node-index.ts';
  *
  *   node --experimental-strip-types src/agents/c4-demo.ts \
  *       --snapshot materials/node_tree_responses/uxui_final_project_NodeTree.json \
- *       [--student "6501234:สมชาย ใจดี"]   # ชื่อ/รหัสที่ต้องกันไม่ให้หลุดไปกับ request
+ *       [--student="6501234:สมชาย ใจดี"]   # ชื่อ/รหัสที่ต้องกันไม่ให้หลุดไปกับ request
  *
  * หรือจาก Figma URL (ต้องมี FIGMA_API_KEY + GROQ_API_KEY):
  *
  *   node --experimental-strip-types src/agents/c4-demo.ts \
- *       --url "https://www.figma.com/design/<key>/<name>?node-id=0-1"
+ *       --url="https://www.figma.com/design/<key>/<name>?node-id=0-1"
  *
  *   # โหมดออฟไลน์ — Figma หมด quota (429) หรือไม่มี key:
  *   # รันด้วยคำสั่งเดิมได้เลย ถ้ามีไฟล์ raw response เก็บไว้ใน
@@ -28,7 +28,7 @@ import { nodeDescriptor } from '../../main/adapter/node-index.ts';
  *   # (ตัดเอา subtree ตาม node-id ใน URL) หรือชี้ไฟล์เองด้วย --local:
  *
  *   node --experimental-strip-types src/agents/c4-demo.ts \
- *       --url "https://www.figma.com/design/<key>/<name>?node-id=2-13" \
+ *       --url="https://www.figma.com/design/<key>/<name>?node-id=2-13" \
  *       --local materials/node_tree_responses/HWAI_test_66010123_NodeTree.json
  *
  * ผลลัพธ์: พิมพ์ผลตรวจ (level 0–3 + reason + evidence + coverage) และ
@@ -36,8 +36,10 @@ import { nodeDescriptor } from '../../main/adapter/node-index.ts';
  */
 
 function argValue(flag: string): string | undefined {
-  const i = process.argv.indexOf(flag);
-  return i >= 0 ? process.argv[i + 1] : undefined;
+  // รูปแบบมาตรฐาน: `--flag=value` เท่านั้น
+  const prefix = `${flag}=`;
+  const arg = process.argv.slice(2).find((a) => a.startsWith(prefix));
+  return arg === undefined ? undefined : arg.slice(prefix.length);
 }
 
 async function main(): Promise<void> {
@@ -59,7 +61,11 @@ async function run(): Promise<void> {
   const figmaUrl = argValue('--url');
   const forcedNodeId = argValue('--node');
   const model = argValue('--model') ?? 'qwen/qwen3.8-27b';
-  const maxToolCalls = Number(argValue('--max-tool-calls') ?? 8) || 8;
+  const rawMax = argValue('--max-tool-calls');
+  const maxToolCalls = rawMax === undefined ? Number(process.env.AGENT_MAX_TOOL_CALLS) || 8 : Math.floor(Number(rawMax));
+  if (!Number.isFinite(maxToolCalls) || maxToolCalls < 1) {
+    throw new Error(`--max-tool-calls ต้องเป็นจำนวนเต็ม >= 1 (ได้ "${rawMax}")`);
+  }
 
   // ── 1. โหลด snapshot ──
   let snapshot: FigmaSnapshot;
@@ -76,7 +82,7 @@ async function run(): Promise<void> {
     for (const note of loaded.notes) console.warn(`⚠️ ${note}`);
     snapshot = loaded.snapshot;
   } else {
-    console.error('ต้องใส่ --snapshot <path> หรือ --url <figma-url> (ใส่ --local <path> คู่กับ --url เพื่อโหมดออฟไลน์)');
+    console.error('ต้องใส่ --snapshot=<path> หรือ --url=<figma-url> (ใส่ --local=<path> คู่กับ --url เพื่อโหมดออฟไลน์)');
     process.exit(1);
   }
 
@@ -84,8 +90,10 @@ async function run(): Promise<void> {
   const baseLlm = createAgentLlmFromEnv(process.env, argValue('--model'));
 
   // ── ผ่านชั้นถอดตัวตน + guard เดียวกับ agentGrade (web) เพื่อให้สองทางพฤติกรรมตรงกัน ──
-  // ระบุชื่อ/รหัสที่ต้องกันได้ด้วย --student "<id>:<name>" (ใส่ซ้ำได้หลายคน)
-  const students = process.argv.flatMap((a, i) => (a === '--student' && process.argv[i + 1] ? [process.argv[i + 1]] : []))
+  // ระบุชื่อ/รหัสที่ต้องกันได้ด้วย --student="<id>:<name>" (ใส่ซ้ำได้หลายคน)
+  const students = process.argv
+    .filter((a) => a.startsWith('--student='))
+    .map((a) => a.slice('--student='.length))
     .map((v) => {
       const [id, ...rest] = v.split(':');
       return { id: id.trim(), name: rest.join(':').trim(), email: '' };

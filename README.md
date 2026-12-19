@@ -230,14 +230,14 @@ node --experimental-strip-types src/agent/C4/c4-tools-demo.ts \
 # รัน agent จริง (ต้องมี GROQ_API_KEY; ใช้ --url ต้องมี FIGMA_API_KEY หรือไฟล์ local)
 node --experimental-strip-types --env-file=.env src/agent/C4/c4-demo.ts \
     --snapshot materials/node_tree_responses/HWAI_test_66010123_NodeTree.json \
-    --student "66010123:ชื่อ นามสกุล"
+    --student="66010123:ชื่อ นามสกุล"
 
 node --experimental-strip-types --env-file=.env src/agent/C4/c4-demo.ts \
-    --url "https://www.figma.com/design/<key>/<name>?node-id=0-1" \
-    [--local <raw-response.json>] [--node 2-13]
+    --url="https://www.figma.com/design/<key>/<name>?node-id=0-1" \
+    [--local=<raw-response.json>] [--node=2-13]
 ```
 
-ตัวเลือกของ `c4-demo.ts`: `--snapshot` / `--url` (+ `--local`, `--node`), `--student "<id>:<name>"` (ใส่ซ้ำได้ — ถูกถอดตัวตนและกันด้วย `GuardedAgentLLM`),
+ตัวเลือกของ `c4-demo.ts`: `--snapshot` / `--url` (+ `--local`, `--node`), `--student="<id>:<name>"` (ใส่ซ้ำได้ — ถูกถอดตัวตนและกันด้วย `GuardedAgentLLM`),
 `--model`, `--max-tool-calls`, `--out` (ค่าเริ่มต้น `materials/evaluation_result/c4-result-*.json` — คะแนน + evidence + tool call trace)
 
 ---
