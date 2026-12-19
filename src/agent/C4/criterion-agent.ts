@@ -94,7 +94,7 @@ export type CriterionAgentConfig = {
 /** ชื่อ tool ที่ใช้ส่งคำตอบสุดท้าย — ประกอบในตัว agent ไม่ให้เกณฑ์เขียนเอง */
 export const SUBMIT_RESULT = 'submit_result' as const;
 
-const SUBMIT_RESULT_TOOL: AgentTool = {
+export const SUBMIT_RESULT_TOOL: AgentTool = {
   name: SUBMIT_RESULT,
   description:
     'ส่งผลการตรวจสุดท้ายของเกณฑ์ — ต้องเรียกหลังจากที่หลักฐานเพียงพอแล้ว ' +

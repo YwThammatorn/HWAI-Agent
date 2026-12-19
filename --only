@@ -1,0 +1,69 @@
+{
+  "model": "vllm:fake",
+  "at": "2026-12-19T02:31:14.790Z",
+  "rows": [
+    {
+      "id": "T01",
+      "kind": "tool",
+      "pass": true,
+      "detail": "list_frames {}",
+      "ms": 40
+    },
+    {
+      "id": "T02",
+      "kind": "tool",
+      "pass": true,
+      "detail": "list_frames {}",
+      "ms": 2
+    },
+    {
+      "id": "T03",
+      "kind": "tool",
+      "pass": false,
+      "detail": "เรียก list_frames คาด get_node",
+      "ms": 2
+    },
+    {
+      "id": "T04",
+      "kind": "tool",
+      "pass": false,
+      "detail": "เรียก list_frames คาด get_node",
+      "ms": 1
+    },
+    {
+      "id": "T05",
+      "kind": "tool",
+      "pass": false,
+      "detail": "เรียก list_frames คาด get_children",
+      "ms": 2
+    },
+    {
+      "id": "T06",
+      "kind": "tool",
+      "pass": false,
+      "detail": "เรียก list_frames คาด get_children",
+      "ms": 1
+    },
+    {
+      "id": "T07",
+      "kind": "tool",
+      "pass": false,
+      "detail": "เรียก list_frames คาด analyze_spacing",
+      "ms": 2
+    },
+    {
+      "id": "T08",
+      "kind": "tool",
+      "pass": false,
+      "detail": "เรียก list_frames คาด analyze_spacing",
+      "ms": 2
+    },
+    {
+      "id": "T09",
+      "kind": "tool",
+      "pass": false,
+      "detail": "เรียก list_frames คาด search_nodes",
+      "ms": 1
+    }
+  ]
+}
