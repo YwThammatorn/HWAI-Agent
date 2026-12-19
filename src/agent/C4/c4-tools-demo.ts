@@ -19,18 +19,15 @@ import type { NodeIndex, FigmaSnapshot } from '../../main/adapter/node-index.ts'
  *
  *   โหมด Figma URL (ต้องมี FIGMA_API_KEY):
  *     FIGMA_API_KEY=figd_xxx node --experimental-strip-types \
- *        src/agents/c4-tools-demo.ts --url "https://www.figma.com/design/<key>/<name>?node-id=0-1"
- *        [--node 0-1]
+ *        src/agents/c4-tools-demo.ts --url="https://www.figma.com/design/<key>/<name>?node-id=0-1"
+ *        [--node=0-1]
  */
 
 function argValue(flag: string): string | undefined {
-  // รองรับทั้ง `--flag value` และ `--flag=value`
-  const args = process.argv.slice(2);
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] === flag) return args[i + 1];
-    if (args[i].startsWith(`${flag}=`)) return args[i].slice(flag.length + 1);
-  }
-  return undefined;
+  // รูปแบบมาตรฐาน: `--flag=value` เท่านั้น
+  const prefix = `${flag}=`;
+  const arg = process.argv.slice(2).find((a) => a.startsWith(prefix));
+  return arg === undefined ? undefined : arg.slice(prefix.length);
 }
 
 async function main(): Promise<void> {
@@ -50,7 +47,7 @@ async function main(): Promise<void> {
     console.log(`🎨 ดึงจาก Figma API: file ${parsed.fileKey}, node ${parsed.nodeId} (fetch ครั้งเดียว)`);
     snapshot = await fetchFigmaSnapshot(apiKey, parsed);
   } else {
-    console.error('ต้องใส่ --snapshot <path> หรือ --url <figma-url>');
+    console.error('ต้องใส่ --snapshot=<path> หรือ --url=<figma-url>');
     process.exit(1);
   }
 
