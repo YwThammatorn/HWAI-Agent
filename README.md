@@ -148,6 +148,10 @@ export const CRITERION_AGENTS: Record<string, AgentFactory> = {
 | `MockAgentLLM` (`mock-llm.ts`) | ปุ่ม Mock / เทสต์ | ไม่ต่อกับอะไร — เรียก `list_frames` แล้วส่ง level 0 พร้อมป้าย `[MOCK]` (ห้ามนำคะแนนไปใช้) |
 | `GuardedAgentLLM` (`guarded-llm.ts`) | ห่อทุกตัวใน `agentGrade()` | เรียก `assertClean()` กับข้อความทั้งหมดก่อนส่งต่อ |
 
+> **Dev remark**
+> - โมเดลใน vLLM **เปลี่ยนได้ในอนาคต** — ตอนนี้ใช้ `Qwen/Qwen3-4B-Instruct-2507` เพื่อทดสอบเท่านั้น เปลี่ยนที่ `LLM_MODEL` / `LLM_BASE_URL` ใน `.env` ไม่ต้องแก้โค้ด (ใช้ `npm run eval:llm` เทียบโมเดลก่อนเปลี่ยน)
+> - **ยังไม่ได้ทำ logic กรองว่า frame ไหนเป็น "หน้าจอ" ที่ต้องตรวจ** — ตอนนี้ Agent เห็นทุก frame ระดับบนสุดตามกฎใน `buildNodeIndex()` (เช่น หน้า `design system` ที่เป็นแผ่นรวม component ก็ถูกนับ และอาจทำให้ผลตรวจเพี้ยน)
+
 `OpenAICompatAgentLLM` (คลาสแม่) มี retry ในตัว: รอตามเวลาที่ Groq แจ้งเมื่อเจอ 429 และลองใหม่เมื่อโมเดลสร้าง tool call ผิดรูป (`tool_use_failed`)
 
 ---
