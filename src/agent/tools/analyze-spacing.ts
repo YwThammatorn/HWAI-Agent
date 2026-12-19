@@ -1,6 +1,6 @@
 import type { NodeIndex, NodeRecord } from '../../main/adapter/node-index.ts';
 import type { AgentTool, SpacingAnalysis, SpacingReport } from './tool-types.ts';
-import { ALIGN_TOLERANCE_PX } from './tool-types.ts';
+import { round1, siblingGaps } from './geometry.ts';
 
 /**
  * analyze_spacing() — คำนวณระยะห่างและ Alignment **ด้วยโค้ด** ไม่ใช่ให้ LLM คำนวณเอง
@@ -18,7 +18,7 @@ export const analyzeSpacingTool: AgentTool = {
   description:
     'คำนวณระยะห่าง (gaps) ระหว่างองค์ประกอบลูกของ node ที่กำหนด และความสม่ำเสมอของการจัดแนว ' +
     '(ขอบซ้าย/ขวา/บน, ค่า itemSpacing ที่แตกต่างกัน) พร้อมสรุปว่า spacing สม่ำเสมอหรือไม่ ' +
-    'ผลการคำนวณทำด้วยโค้ดจากพิกัดจริงใน Figma — รับ node_ids ได้หลายตัวเพื่อเทียบข้ามหน้าจอ',
+    'ผลมีช่องไฟรายคู่ (pairs: from→to พร้อม id) ให้อ้างเป็นหลักฐานได้ ผลการคำนวณทำด้วยโค้ดจากพิกัดจริงใน Figma — รับ node_ids ได้หลายตัวเพื่อเทียบข้ามหน้าจอ',
   parameters: {
     type: 'object',
     properties: {
@@ -58,9 +58,10 @@ export const analyzeSpacingTool: AgentTool = {
 };
 
 /** round to ทศนิยม 1 เพื่อกำจัด float noise ของ Figma แต่ยังจับความต่างที่มีความหมาย */
-function r1(n: number): number {
-  return Math.round(n * 10) / 10;
-}
+const r1 = round1;
+
+/** จำนวนคู่ช่องไฟสูงสุดต่อ node ที่ส่งให้โมเดล */
+const MAX_PAIRS_PER_NODE = 20;
 
 function distinctSorted(values: number[]): number[] {
   return [...new Set(values.map(r1))].sort((a, b) => a - b);
@@ -101,21 +102,10 @@ function analyzeNode(index: NodeIndex, n: NodeRecord): SpacingReport {
 
   report.strategy = 'bbox';
 
-  // ช่องไฟแนวตั้ง: เรียงด้วย y แล้ววัดช่องว่างที่ไม่ทับกัน
-  const byY = [...childBoxes].sort((a, b) => a.y - b.y);
-  const gapsV: number[] = [];
-  for (let i = 1; i < byY.length; i++) {
-    const gap = byY[i].y - (byY[i - 1].y + byY[i - 1].h);
-    if (gap > -ALIGN_TOLERANCE_PX) gapsV.push(r1(gap)); // ตัดของทับซ้อนออก
-  }
-
-  // ช่องไฟแนวนอน: เรียงด้วย x
-  const byX = [...childBoxes].sort((a, b) => a.x - b.x);
-  const gapsH: number[] = [];
-  for (let i = 1; i < byX.length; i++) {
-    const gap = byX[i].x - (byX[i - 1].x + byX[i - 1].w);
-    if (gap > -ALIGN_TOLERANCE_PX) gapsH.push(r1(gap));
-  }
+  // ช่องไฟระหว่างลูกที่อยู่แถว/คอลัมน์เดียวกัน (สูตรร่วมใน geometry.ts)
+  const pairs = siblingGaps(childBoxes);
+  const gapsV = pairs.filter((p) => p.axis === 'v').map((p) => p.gap);
+  const gapsH = pairs.filter((p) => p.axis === 'h').map((p) => p.gap);
 
   const lefts = childBoxes.map((b) => r1(b.x));
   const rights = childBoxes.map((b) => r1(b.x + b.w));
@@ -123,6 +113,9 @@ function analyzeNode(index: NodeIndex, n: NodeRecord): SpacingReport {
 
   report.gaps = gapsV;
   report.gapsH = gapsH;
+  // คู่ที่ระบุ id ให้โมเดลอ้างเป็นหลักฐานได้ตรงตัว (จำกัดจำนวนเพื่อประหยัด token)
+  report.pairs = pairs.slice(0, MAX_PAIRS_PER_NODE);
+  if (pairs.length > MAX_PAIRS_PER_NODE) report.pairs_total = pairs.length;
   report.distinct = {
     gaps: distinctSorted([...gapsV, ...gapsH]),
     left: distinctSorted(lefts),
