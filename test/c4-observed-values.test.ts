@@ -48,3 +48,14 @@ test('observed_values ที่ไม่มีตัวเลขเลย (เ�
   const v = submit([{ node_ids: ['0:2'], property: 'padding', observed_values: [{}] }]);
   assert.equal(v.evidence.length, 0);
 });
+
+test('verified_by — บันทึกว่าตรวจค่ากับอะไร และ evidence ที่ไม่มี observed_values ถูกระบุว่าไม่ได้ตรวจ', () => {
+  const auto = submit([{ node_ids: ['0:2'], property: 'itemSpacing', observed_values: [12] }]);
+  assert.match(auto.evidence[0].verified_by!, /itemSpacing/);
+  const bbox = submit([{ node_ids: ['0:1'], property: 'gaps', observed_values: [16] }]);
+  assert.match(bbox.evidence[0].verified_by!, /analyze_spacing/);
+  const sib = submit([{ node_ids: ['1:11', '1:12'], property: 'gaps', observed_values: [16] }]);
+  assert.match(sib.evidence[0].verified_by!, /geometry/);
+  const none = submit([{ node_ids: ['0:2'], property: 'itemSpacing' }]);
+  assert.match(none.evidence[0].verified_by!, /ไม่ได้ตรวจ/);
+});

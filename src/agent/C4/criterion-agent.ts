@@ -38,6 +38,8 @@ export type EvidenceItem = {
   property: string;
   observed_values?: (number | string)[];
   unit?: string;
+  /** validator ตรวจค่านี้กับอะไร (เช่น itemSpacing ใน snapshot / analyze_spacing) — เพื่อ audit ย้อนหลัง */
+  verified_by?: string;
 };
 
 export type CriterionAgentStatus =
@@ -418,7 +420,7 @@ export function agentResultToCriterionScore(
     const values = ev.observed_values ? ` = ${ev.observed_values.join(', ')}${ev.unit ? ` ${ev.unit}` : ''}` : '';
     evidence.push({
       frameId: rec?.frameId ?? first ?? 'unknown',
-      note: `${ev.property}${values} @ node ${ev.node_ids.map((id) => nodeDescriptor(index, id)).join(', ')}`,
+      note: `${ev.property}${values} @ node ${ev.node_ids.map((id) => nodeDescriptor(index, id)).join(', ')}${ev.verified_by ? ` [ตรวจกับ: ${ev.verified_by}]` : ''}`,
     });
   }
 

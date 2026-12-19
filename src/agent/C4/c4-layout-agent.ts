@@ -177,8 +177,10 @@ export function validateC4Submit(args: Record<string, unknown>, index: NodeIndex
     // ตรวจค่าที่อ้างกับ snapshot — ถ้าให้ค่ามาต้องให้ตรงค่าที่คำนวณได้
     const observedRaw = Array.isArray(item.observed_values) ? (item.observed_values as unknown[]) : undefined;
     const observed = observedRaw?.map(displayValue);
+    let verifiedBy: string | undefined = 'ไม่ได้ตรวจ (ไม่มี observed_values)';
     if (observedRaw !== undefined && observedRaw.length > 0) {
       const check = verifyObservedValues(index, nodeIds, property, observedRaw);
+      verifiedBy = check.via;
       if (!check.ok) {
         rejected.push({ item: { node_ids: nodeIds, property, observed_values: observed, unit: item.unit as string | undefined }, reason: `ค่าที่อ้างไม่ตรงกับ snapshot: ${check.detail}` });
         continue;
@@ -189,6 +191,7 @@ export function validateC4Submit(args: Record<string, unknown>, index: NodeIndex
       property,
       observed_values: observed && observed.length > 0 ? observed : undefined,
       unit: typeof item.unit === 'string' ? item.unit : 'px',
+      verified_by: verifiedBy,
     });
   }
 
@@ -295,7 +298,7 @@ function verifyObservedValues(
   nodeIds: string[],
   property: string,
   observed: unknown[],
-): { ok: boolean; detail?: string } {
+): { ok: boolean; detail?: string; via?: string } {
   const canonical = canonicalProperty(property);
   const claims = claimedValues(nodeIds, observed);
   const shown = claims.length > 0 ? claims.map((c) => (c.key ? `${c.key}=${c.v}` : String(c.v))).join(', ') : '(ว่าง)';
@@ -305,16 +308,28 @@ function verifyObservedValues(
     if (claims.length === 0) return { ok: false, detail: `ไม่มีตัวเลขในค่า ${JSON.stringify(observed)} ที่จะเทียบกับ spacing` };
     const pairs = gapsBetween(index, nodeIds);
     const bad: string[] = [];
+    const via = new Set<string>();
     for (const c of claims) {
       const owners = c.owner ? [c.owner] : nodeIds;
       const found = new Set<number>();
-      for (const id of owners) spacingValuesOf(index, id).forEach((x) => found.add(x));
-      for (const p of pairs) if (!c.owner || p.from === c.owner || p.to === c.owner) found.add(p.gap);
+      for (const id of owners) {
+        const own = spacingValuesOf(index, id);
+        own.forEach((x) => found.add(x));
+        const n = index.nodes.get(id)!;
+        const isAuto = n.itemSpacing !== undefined && !!n.layoutMode && n.layoutMode !== 'NONE';
+        if (own.some((f) => near(f, c.v))) via.add(isAuto ? 'itemSpacing (auto-layout ใน snapshot)' : 'analyze_spacing (ช่องไฟลูกจากพิกัด)');
+      }
+      for (const p of pairs) {
+        if (!c.owner || p.from === c.owner || p.to === c.owner) {
+          found.add(p.gap);
+          if (near(p.gap, c.v)) via.add('ช่องไฟระหว่าง node ที่อ้าง (geometry)');
+        }
+      }
       if (![...found].some((f) => near(f, c.v))) {
         bad.push(`${c.v}${c.owner ? ` (node ${c.owner}: ${[...found].join(', ') || 'ไม่มี'})` : ` (ชุดค่าจริง: ${[...found].join(', ') || 'ไม่มี'})`}`);
       }
     }
-    if (bad.length === 0) return { ok: true };
+    if (bad.length === 0) return { ok: true, via: [...via].join(' + ') };
     return { ok: false, detail: `ค่า ${shown} ไม่ตรงกับค่าที่คำนวณได้จริงของ node ${nodeIds.join(', ')} — ไม่ตรง: ${bad.join('; ')}` };
   }
 
@@ -330,7 +345,7 @@ function verifyObservedValues(
         bad.push(`${c.key ? `${c.key}=` : ''}${c.v}${c.owner ? ` (node ${c.owner}: ${[...found].join(', ') || 'ไม่มี'})` : ''}`);
       }
     }
-    if (bad.length === 0) return { ok: true };
+    if (bad.length === 0) return { ok: true, via: 'padding/แนวขอบจาก snapshot (auto-layout + analyze_spacing)' };
     return { ok: false, detail: `ค่า ${shown} ไม่ตรงกับค่าแนว/padding ที่คำนวณได้จริงของ node ${nodeIds.join(', ')} — ไม่ตรง: ${bad.join('; ')}` };
   }
 
@@ -347,7 +362,7 @@ function verifyObservedValues(
     for (const id of nodeIds) {
       const bbox = index.nodes.get(id)!.bbox;
       if (!bbox) continue;
-      if (parsed.every((v) => Math.abs(v - bbox.w) <= VALUE_TOLERANCE || Math.abs(v - bbox.h) <= VALUE_TOLERANCE)) return { ok: true };
+      if (parsed.every((v) => Math.abs(v - bbox.w) <= VALUE_TOLERANCE || Math.abs(v - bbox.h) <= VALUE_TOLERANCE)) return { ok: true, via: 'bbox ใน snapshot' };
     }
     return {
       ok: false,
