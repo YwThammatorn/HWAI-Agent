@@ -24,8 +24,13 @@ import type { NodeIndex, FigmaSnapshot } from '../../main/adapter/node-index.ts'
  */
 
 function argValue(flag: string): string | undefined {
-  const i = process.argv.indexOf(flag);
-  return i >= 0 ? process.argv[i + 1] : undefined;
+  // รองรับทั้ง `--flag value` และ `--flag=value`
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === flag) return args[i + 1];
+    if (args[i].startsWith(`${flag}=`)) return args[i].slice(flag.length + 1);
+  }
+  return undefined;
 }
 
 async function main(): Promise<void> {

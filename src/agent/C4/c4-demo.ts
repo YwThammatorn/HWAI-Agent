@@ -36,8 +36,13 @@ import { nodeDescriptor } from '../../main/adapter/node-index.ts';
  */
 
 function argValue(flag: string): string | undefined {
-  const i = process.argv.indexOf(flag);
-  return i >= 0 ? process.argv[i + 1] : undefined;
+  // รองรับทั้ง `--flag value` และ `--flag=value`
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === flag) return args[i + 1];
+    if (args[i].startsWith(`${flag}=`)) return args[i].slice(flag.length + 1);
+  }
+  return undefined;
 }
 
 async function main(): Promise<void> {
@@ -59,7 +64,11 @@ async function run(): Promise<void> {
   const figmaUrl = argValue('--url');
   const forcedNodeId = argValue('--node');
   const model = argValue('--model') ?? 'qwen/qwen3.8-27b';
-  const maxToolCalls = Number(argValue('--max-tool-calls') ?? 8) || 8;
+  const rawMax = argValue('--max-tool-calls');
+  const maxToolCalls = rawMax === undefined ? Number(process.env.AGENT_MAX_TOOL_CALLS) || 8 : Math.floor(Number(rawMax));
+  if (!Number.isFinite(maxToolCalls) || maxToolCalls < 1) {
+    throw new Error(`--max-tool-calls ต้องเป็นจำนวนเต็ม >= 1 (ได้ "${rawMax}")`);
+  }
 
   // ── 1. โหลด snapshot ──
   let snapshot: FigmaSnapshot;
@@ -85,7 +94,9 @@ async function run(): Promise<void> {
 
   // ── ผ่านชั้นถอดตัวตน + guard เดียวกับ agentGrade (web) เพื่อให้สองทางพฤติกรรมตรงกัน ──
   // ระบุชื่อ/รหัสที่ต้องกันได้ด้วย --student "<id>:<name>" (ใส่ซ้ำได้หลายคน)
-  const students = process.argv.flatMap((a, i) => (a === '--student' && process.argv[i + 1] ? [process.argv[i + 1]] : []))
+  const students = process.argv.flatMap((a, i) =>
+    a === '--student' && process.argv[i + 1] ? [process.argv[i + 1]] : a.startsWith('--student=') ? [a.slice('--student='.length)] : [],
+  )
     .map((v) => {
       const [id, ...rest] = v.split(':');
       return { id: id.trim(), name: rest.join(':').trim(), email: '' };
