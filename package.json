@@ -8,6 +8,7 @@
     "node": ">=22.6.0"
   },
   "scripts": {
+    "eval:llm": "node --experimental-strip-types --env-file=.env src/agent/eval/run-llm-eval.ts",
     "server": "node --experimental-strip-types --env-file=.env src/main/web/server.ts",
     "test": "node --experimental-strip-types --test test/*.test.ts"
   }

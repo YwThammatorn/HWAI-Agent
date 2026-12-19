@@ -7,7 +7,8 @@ import { dirname } from 'node:path';
 import { parseCsvRubric } from './rubric.ts';
 import { loadSnapshot, loadLocalSnapshot } from '../adapter/snapshot-loader.ts';
 import { listLocalSnapshotFiles, DEFAULT_LOCAL_TREE_DIR } from '../adapter/local-snapshot.ts';
-import { GroqAgentLLM, type AgentLLM } from '../../agent/C4/llm-client.ts';
+import type { AgentLLM } from '../../agent/C4/llm-client.ts';
+import { createAgentLlmFromEnv } from '../../agent/C4/llm-config.ts';
 import { MockAgentLLM } from '../../agent/C4/mock-llm.ts';
 import { agentGrade } from '../agent-grade.ts';
 import { parseGroundTruthCsv, type GroundTruthData } from './ground-truth.ts';
@@ -81,7 +82,11 @@ server.listen(PORT, () => {
   console.log(`\n  🎓 HWAI Grading Agent`);
   console.log(`  ══════════════════════`);
   console.log(`  เปิดเบราว์เซอร์ไปที่ http://localhost:${PORT}`);
-  console.log(`  GROQ API key: ${process.env.GROQ_API_KEY ? '✓ ตั้งค่าแล้ว' : '✗ ยังไม่ได้ตั้ง GROQ_API_KEY'}`);
+  console.log(
+    process.env.LLM_BASE_URL
+      ? `  LLM: vLLM ${process.env.LLM_BASE_URL} · ${process.env.LLM_MODEL ?? '✗ ยังไม่ได้ตั้ง LLM_MODEL'}`
+      : `  GROQ API key: ${process.env.GROQ_API_KEY ? '✓ ตั้งค่าแล้ว' : '✗ ยังไม่ได้ตั้ง GROQ_API_KEY (หรือตั้ง LLM_BASE_URL เพื่อใช้ vLLM)'}`,
+  );
   console.log(`  FIGMA API key: ${process.env.FIGMA_API_KEY ? '✓ ตั้งค่าแล้ว' : '✗ ยังไม่ได้ตั้ง FIGMA_API_KEY'}`);
   console.log();
 });
@@ -232,14 +237,12 @@ async function handleGrade(req: IncomingMessage, res: ServerResponse) {
   if (useMock) {
     llm = new MockAgentLLM();
   } else {
-    const apiKey = process.env.GROQ_API_KEY;
-    if (!apiKey) {
-      json(res, 500, {
-        error: 'ยังไม่ได้ตั้ง GROQ_API_KEY environment variable — กรุณาตั้งค่าก่อนใช้งาน',
-      });
+    try {
+      llm = createAgentLlmFromEnv(process.env);
+    } catch (err) {
+      json(res, 500, { error: (err as Error).message });
       return;
     }
-    llm = new GroqAgentLLM(apiKey, process.env.AGENT_MODEL || undefined);
   }
   const maxToolCalls = Number(process.env.AGENT_MAX_TOOL_CALLS) || undefined;
 

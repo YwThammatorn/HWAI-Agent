@@ -2,7 +2,7 @@ import { buildNodeIndex, snapshotFromJsonFile } from '../../main/adapter/node-in
 import { loadSnapshot } from '../../main/adapter/snapshot-loader.ts';
 import { C4_CRITERION, levelToPoints, c4ResultToCriterionScore } from './c4-layout-agent.ts';
 import { runC4LayoutAgent } from './c4-layout-agent.ts';
-import { GroqAgentLLM } from './llm-client.ts';
+import { createAgentLlmFromEnv } from './llm-config.ts';
 import { GuardedAgentLLM } from './guarded-llm.ts';
 import { anonymizeSnapshot } from '../../main/anonymize.ts';
 import type { NodeIndex, FigmaSnapshot } from '../../main/adapter/node-index.ts';
@@ -81,8 +81,7 @@ async function run(): Promise<void> {
   }
 
   // ── 2. ต้องมี GROQ_API_KEY ──
-  const groqKey = process.env.GROQ_API_KEY;
-  if (!groqKey) throw new Error('ต้องตั้ง GROQ_API_KEY (ดู .env.example)');
+  const baseLlm = createAgentLlmFromEnv(process.env, argValue('--model'));
 
   // ── ผ่านชั้นถอดตัวตน + guard เดียวกับ agentGrade (web) เพื่อให้สองทางพฤติกรรมตรงกัน ──
   // ระบุชื่อ/รหัสที่ต้องกันได้ด้วย --student "<id>:<name>" (ใส่ซ้ำได้หลายคน)
@@ -101,7 +100,7 @@ async function run(): Promise<void> {
   );
 
   // ── 3. รัน agent ──
-  const llm = new GuardedAgentLLM(new GroqAgentLLM(groqKey, model), forbidden);
+  const llm = new GuardedAgentLLM(baseLlm, forbidden);
   console.log(`🤖 รัน Criterion Agent C4 (${llm.name}) — ขีดจำกัด ${maxToolCalls} tool calls`);
   const started = Date.now();
 
