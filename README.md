@@ -28,6 +28,8 @@ npm run server              # เปิด web UI ที่ http://localhost:300
 | `FIGMA_API_KEY` | แนะนำ | Figma > Settings > Personal Access Tokens — ถ้าไม่มี ระบบจะหา snapshot จาก `materials/node_tree_responses/` แทน |
 | `AGENT_MODEL` | — | โมเดลของ agent (ค่าเริ่มต้น `qwen/qwen3.8-27b`) |
 | `AGENT_MAX_TOOL_CALLS` | — | จำนวน tool call สูงสุดต่อเกณฑ์ (ค่าเริ่มต้น 8) |
+| `AGENT_TPM_LIMIT` | — | โควตา token ต่อนาทีของ Groq ที่ใช้ชะลอการส่งล่วงหน้า (ค่าเริ่มต้น 0 = ปิด, Groq ตั้ง 7000 ได้) |
+| `AGENT_MAX_TOKENS` | — | เพดาน token ของคำตอบต่อรอบ (ค่าเริ่มต้น 1024) |
 | `PORT` | — | พอร์ตของ web server (ค่าเริ่มต้น 3000) |
 
 ## วิธีใช้งาน (Web UI)
