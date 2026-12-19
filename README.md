@@ -11,7 +11,7 @@
 - ยกเลิกชั้นกฎ (ตรวจด้วยโค้ดล้วน) ของ pipeline เก่าแล้ว: ไม่มี `rule_kind` / `rule_param` / `RuleSpec` — `layer` เหลือ `agent` (ให้ agent ตรวจ) หรือ `human` (อาจารย์ตรวจเอง ไม่เรียก agent)
 - evaluation module ยังไม่ได้ทดสอบกับงานกลุ่ม และเมตริกยังไม่ได้ตรวจด้วยการคำนวณมือ
 - figma url ต้องมี `node-id` (คลิกเลือก frame แล้ว Copy link to selection)
-- โมเดลใน vLLM **เปลี่ยนได้ในอนาคต** — ตอนนี้ใช้ `Qwen/Qwen3-4B-Instruct-2507` เพื่อทดสอบเท่านั้น เปลี่ยนที่ `LLM_MODEL` / `LLM_BASE_URL` ใน `.env` ไม่ต้องแก้โค้ด (ใช้ `npm run eval:llm` เทียบโมเดลก่อนเปลี่ยน)
+- โมเดลใน vLLM **เปลี่ยนได้ในอนาคต** — ตอนนี้ใช้ `Qwen/Qwen3-4B-Instruct-2507` เพื่อทดสอบเท่านั้น เปลี่ยนที่ `LLM_MODEL` / `LLM_BASE_URL` ใน `.env` ไม่ต้องแก้โค้ด (ใช้ `npm run eval:llm` เทียบโมเดลก่อนเปลี่ยน) + อ่าน Vllm-cluster-guide.md ใน material/guides เพื่อดูเกณฑ์การเลือกได้
 - **ยังไม่ได้ทำ logic กรองว่า frame ไหนเป็น "หน้าจอ" ที่ต้องตรวจ** — ตอนนี้ Agent เห็นทุก frame ระดับบนสุดตามกฎใน `buildNodeIndex()` (เช่น หน้า `design system` ที่เป็นแผ่นรวม component ก็ถูกนับ และอาจทำให้ผลตรวจเพี้ยน)
 
 ## เริ่มต้นใช้งาน
