@@ -310,6 +310,7 @@ export async function runCriterionAgent(
         messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(payload ?? {}) });
 
         if (resultChars >= maxResultChars) {
+          console.log(`max resultChars : ${resultChars} of ${maxResultChars}, forcing submit turn`);
           messages.push({ role: 'user', content: budgetNote });
           forcedSubmitTurn = true;
           break;

@@ -82,8 +82,8 @@ function summarizeExchange(e: LlmExchange) {
 
 async function writeLlmLog(exchanges: LlmExchange[], llmName: string, nameBase: string, timestamp: string): Promise<void> {
   const fs = await import('node:fs');
-  fs.mkdirSync('materials/evaluation_result', { recursive: true });
-  const path = `materials/evaluation_result/llm-log-${nameBase}-${timestamp}.json`;
+  fs.mkdirSync('materials/evaluation_llm_log', { recursive: true });
+  const path = `materials/evaluation_llm_log/llm-log-${nameBase}-${timestamp}.json`;
   const log = {
     generated_at: new Date().toISOString(),
     llm: llmName,
