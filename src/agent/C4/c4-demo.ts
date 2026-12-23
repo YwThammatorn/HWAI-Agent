@@ -5,6 +5,7 @@ import { runC4LayoutAgent } from './c4-layout-agent.ts';
 import { createAgentLlmFromEnv } from './llm-config.ts';
 import { GuardedAgentLLM } from './guarded-llm.ts';
 import { anonymizeSnapshot } from '../../main/anonymize.ts';
+import type { LlmExchange } from './llm-client.ts';
 import type { NodeIndex, FigmaSnapshot } from '../../main/adapter/node-index.ts';
 import { nodeDescriptor } from '../../main/adapter/node-index.ts';
 
@@ -31,6 +32,11 @@ import { nodeDescriptor } from '../../main/adapter/node-index.ts';
  *       --url="https://www.figma.com/design/<key>/<name>?node-id=2-13" \
  *       --local materials/node_tree_responses/HWAI_test_66010123_NodeTree.json
  *
+ * ดู request-response ระหว่างเครื่องเรากับโมเดล (ไว้ debug เช่น ทำไมโมเดลไม่เรียก submit_result):
+ *   ใส่ --log-llm=true → หลังตรวจเสร็จ บันทึก materials/evaluation_result/llm-log-<ชื่อ>-<timestamp>.json
+ *   เก็บทุก request ที่ยิงจริง (รวม retry/error): messages, tools, tool_choice และ response ดิบ
+ *   (content, tool_calls, finish_reason, usage) — ไม่มี API key; ข้อมูลผ่านการถอดตัวตนแล้ว
+ *
  * ผลลัพธ์: พิมพ์ผลตรวจ (level 0–3 + reason + evidence + coverage) และ
  * Tool Call Trace — บันทึกลง materials/evaluation_result/c4-result-*.json
  */
@@ -54,6 +60,40 @@ async function main(): Promise<void> {
     }
     process.exitCode = 1;
   }
+}
+
+/** สรุปทีละ request สำหรับกวาดตา: finish_reason, จำนวน tool_calls, ความยาว content, usage */
+function summarizeExchange(e: LlmExchange) {
+  const r = e.response as
+    | { choices?: { finish_reason?: string; message?: { content?: string | null; tool_calls?: { function?: { name?: string } }[] } }[]; usage?: unknown }
+    | undefined;
+  const choice = r && typeof r === 'object' ? r.choices?.[0] : undefined;
+  return {
+    seq: e.seq,
+    status: e.status,
+    duration_ms: e.duration_ms,
+    finish_reason: choice?.finish_reason ?? null,
+    tool_calls: (choice?.message?.tool_calls ?? []).map((t) => t.function?.name ?? '?'),
+    content_chars: choice?.message?.content?.length ?? 0,
+    usage: r && typeof r === 'object' ? (r.usage ?? null) : null,
+    error: e.error,
+  };
+}
+
+async function writeLlmLog(exchanges: LlmExchange[], llmName: string, nameBase: string, timestamp: string): Promise<void> {
+  const fs = await import('node:fs');
+  fs.mkdirSync('materials/evaluation_llm_log', { recursive: true });
+  const path = `materials/evaluation_llm_log/llm-log-${nameBase}-${timestamp}.json`;
+  const log = {
+    generated_at: new Date().toISOString(),
+    llm: llmName,
+    note: 'ข้อมูลผ่านการถอดตัวตนแล้ว — ไม่มี API key; request = body ที่ส่งจริง, response = ดิบจาก server',
+    requests: exchanges.length,
+    summary: exchanges.map(summarizeExchange),
+    exchanges,
+  };
+  fs.writeFileSync(path, JSON.stringify(log, null, 2), 'utf8');
+  console.log(`🧾 บันทึก LLM log (${exchanges.length} request): ${path}`);
 }
 
 async function run(): Promise<void> {
@@ -87,7 +127,16 @@ async function run(): Promise<void> {
   }
 
   // ── 2. ต้องมี GROQ_API_KEY ──
-  const baseLlm = createAgentLlmFromEnv(process.env, argValue('--model'));
+  const logLlm = argValue('--log-llm');
+  if (logLlm !== undefined && logLlm !== 'true' && logLlm !== 'false') {
+    throw new Error(`--log-llm ต้องเป็น true หรือ false (ได้ "${logLlm}")`);
+  }
+  const exchanges: LlmExchange[] = [];
+  const baseLlm = createAgentLlmFromEnv(
+    process.env,
+    argValue('--model'),
+    logLlm === 'true' ? { onExchange: (e) => exchanges.push(e) } : {},
+  );
 
   // ── ผ่านชั้นถอดตัวตน + guard เดียวกับ agentGrade (web) เพื่อให้สองทางพฤติกรรมตรงกัน ──
   // ระบุชื่อ/รหัสที่ต้องกันได้ด้วย --student="<id>:<name>" (ใส่ซ้ำได้หลายคน)
@@ -112,7 +161,23 @@ async function run(): Promise<void> {
   console.log(`🤖 รัน Criterion Agent C4 (${llm.name}) — ขีดจำกัด ${maxToolCalls} tool calls`);
   const started = Date.now();
 
-  const result = await runC4LayoutAgent(safeSnapshot, llm, { maxToolCalls });
+  // ชื่อไฟล์ผลลัพธ์ — แตกจาก snapshot.fileName เอง (ได้ทั้ง --snapshot และ --url) ไม่แตกจาก URL ดิบ
+  // เพราะ ?node-id= ท้าย URL มีเครื่องหมาย ? ซึ่งเป็นอักขระที่ห้ามอยู่ในชื่อไฟล์บน Windows (เดิมพังที่จุดนี้)
+  const nameBase = (snapshot.fileName || 'figma')
+    .replace(/\.json$/i, '')
+    .replace(/[\\/:*?"<>|]/g, '_') // ตัดอักขระห้ามใส่ชื่อไฟล์บน Windows
+    .slice(0, 40);
+  // timestamp กันรันหลายรอบแล้วไฟล์เขียนทับกัน — ใช้เวลาท้องถิ่นไทย GMT+7 ไม่ยึดรัฐเครื่อง (เช่นเครื่อง set UTC ก็ยังได้เวลาไทย)
+  // เช่น ขณะนี้ 12:34:56 UTC → timestamp = 2026-10-15T19-34-56
+  const timestamp = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().replace(/[:.]/g, '-').slice(0, 19);
+
+  let result: Awaited<ReturnType<typeof runC4LayoutAgent>>;
+  try {
+    result = await runC4LayoutAgent(safeSnapshot, llm, { maxToolCalls });
+  } finally {
+    // เขียน log แม้ agent พัง (เช่น endpoint ล่ม) เพราะตอนนั้นเป็นตอนที่ต้องใช้ดูมากที่สุด
+    if (logLlm === 'true') await writeLlmLog(exchanges, llm.name, nameBase, timestamp);
+  }
 
   // ── 4. พิมพ์ผล ──
   const elapsed = Date.now() - started;
@@ -170,15 +235,6 @@ async function run(): Promise<void> {
   let outPath = argValue('--out');
   if (!outPath) {
     const fs = await import('node:fs');
-    // ใช้ชื่อไฟล์ — แตกจาก snapshot.fileName เอง (ได้ทั้ง --snapshot และ --url) ไม่แตกจาก URL ดิบ
-    // เพราะ ?node-id= ท้าย URL มีเครื่องหมาย ? ซึ่งเป็นอักขระที่ห้ามอยู่ในชื่อไฟล์บน Windows (เดิมพังที่จุดนี้)
-    const nameBase = (snapshot.fileName || 'figma')
-      .replace(/\.json$/i, '')
-      .replace(/[\\/:*?"<>|]/g, '_') // ตัดอักขระห้ามใส่ชื่อไฟล์บน Windows
-      .slice(0, 40);
-    // timestamp กันรันหลายรอบแล้วไฟล์เขียนทับกัน — ใช้เวลาท้องถิ่นไทย GMT+7 ไม่ยึดรัฐเครื่อง (เช่นเครื่อง set UTC ก็ยังได้เวลาไทย)
-    // เช่น ขณะนี้ 12:34:56 UTC → timestamp = 2026-10-15T19-34-56
-    const timestamp = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().replace(/[:.]/g, '-').slice(0, 19);
     outPath = `materials/evaluation_result/c4-result-${nameBase}-${timestamp}.json`;
     fs.mkdirSync('materials/evaluation_result', { recursive: true }); // กันโฟลเดอร์หายเมื่อรันจากว่างหรือ cwd อื่น
   }
