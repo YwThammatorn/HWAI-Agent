@@ -105,16 +105,53 @@ ${frames.join('\n')}
 1. list_frames ดูหน้าจอทั้งหมด (มีรายการย่อยข้างบนแล้ว)
 2. get_children และ analyze_spacing กับหน้าจอ — ส่ง node_ids หลายตัวพร้อมกันเพื่อเทียบข้ามหน้าจอ
 3. search_nodes / get_node เมื่อยังไม่ชัดว่าความไม่สม่ำเสมออยู่ที่ไหน
-4. เมื่อหลักฐานพอ สรุปด้วย submit_result (level, reason, evidence) หรือตอบ JSON รูปแบบเดียวกันเมื่อระบบขอ
+4. วัด spacing ของกลุ่มย่อยภายในหน้าจอด้วย (เช่น แผงซ้าย/ขวา, ฟอร์ม, รายการ) ไม่ใช่แค่ตัวหน้าจอ — ระบบจะไม่รับคำตอบถ้ากลุ่มสำคัญยังไม่ถูกวัด
+5. เมื่อหลักฐานพอ ให้สรุปด้วยการเรียก tool submit_result (level, reason, evidence) เท่านั้น ห้ามพิมพ์ JSON เป็นข้อความ
 
 กฎที่ผูกพัน:
 - หลักฐานทุกชิ้นต้องมี node_ids ที่ได้จากผล tool ที่เรียกมาก่อนเท่านั้น — ห้ามเดา id ขึ้นเอง
 - ทุกค่าในผลลัพธ์ tool เป็นค่า "ของ node id ที่ปรากฏใน object นั้น" เสมอ — เช่น ค่า items_spacing ที่แสดงใน children[] ของ get_children เป็นของ node ลูกตัวนั้น ไม่ใช่ของ parent ที่ถูกเรียก — เมื่ออ้าง evidence ต้องอ้าง node id ของตัวที่เป็นเจ้าของค่านั้นเสมอ
 - ใช้ชื่อ property จากชุดที่ระบบตรวจได้เสมอ: itemSpacing (หรือ items_spacing), gaps, padding, alignment, left, right, top, size — ทุกค่าจะถูกเทียบกับ snapshot อีกครั้ง ถ้า property ไม่อยู่ในชุดนี้หลักฐานจะถูกตัดทิ้ง
 - observed_values ต้องเป็นค่าที่ tool มอบให้จริง ระบบจะไปเทียบกับ snapshot
-- ครอบคลุมทุกหน้าจอให้มากที่สุด อย่าสรุปจากหน้าจอเดียวถ้ามีหลายหน้า
+- ครอบคลุมทุกหน้าจอให้มากที่สุด อย่าสรุปจากหน้าจอเดียวถ้ามีหลายหน้า และอย่าสรุปจากกลุ่มเพียง 1–2 กลุ่ม
 - ถ้าหน้าจอวิเคราะห์ spacing ไม่ได้เลย (เป็นภาพ/ไม่มีพิกัด) ให้บันทึกตรง ๆ ใน reason`
     + '\n/no_think'; // คำสั่งมาตรฐานของ Qwen3 — ปิด thinking mode กัน generate ช่องว่างยาวจนตัด tool call ขาด
+}
+
+// ───────────────────── เป้าหมายความละเอียด (coverage) ─────────────────────
+
+/** กลุ่มย่อยที่ควรวัดต่อหน้าจอ / รวมทั้งไฟล์ / สัดส่วนขั้นต่ำที่ต้องวัด */
+export const C4_GROUPS_PER_FRAME = 6;
+export const C4_GROUPS_TOTAL = 10;
+export const C4_MIN_COVERAGE = 0.6;
+const GROUP_TYPES = new Set(['FRAME', 'GROUP', 'COMPONENT', 'INSTANCE', 'SECTION']);
+
+/**
+ * เลือก "กลุ่ม" ที่ควรวัด spacing: container ภายในหน้าจอ (ไม่นับตัวหน้าจอเอง) ที่มีลูก ≥ 2 และมีพิกัด
+ * จัดอันดับต่อหน้าจอด้วยจำนวนลูก (มาก→น้อย, เท่ากันดูที่ id เพื่อให้ผลคงที่) แล้วสลับหน้าจอละตัว
+ * ให้ทุกหน้าจอได้โควตา — ถ้าไม่มีกลุ่มย่อยเลย ใช้ตัวหน้าจอเองเป็นเป้าหมาย
+ */
+export function c4CoverageTargets(index: NodeIndex): { targets: string[]; minRatio: number } {
+  const perFrame: string[][] = index.frames.map((frameId) => {
+    const groups = [...index.nodes.values()]
+      .filter((n) => n.frameId === frameId && n.id !== frameId && GROUP_TYPES.has(n.type) && n.childCount >= 2 && n.bbox)
+      .sort((a, b) => b.childCount - a.childCount || a.id.localeCompare(b.id))
+      .slice(0, C4_GROUPS_PER_FRAME)
+      .map((n) => n.id);
+    return groups.length > 0 ? groups : [frameId];
+  });
+  const targets: string[] = [];
+  for (let i = 0; targets.length < C4_GROUPS_TOTAL; i++) {
+    let added = false;
+    for (const list of perFrame) {
+      if (i < list.length && targets.length < C4_GROUPS_TOTAL) {
+        targets.push(list[i]);
+        added = true;
+      }
+    }
+    if (!added) break;
+  }
+  return { targets, minRatio: C4_MIN_COVERAGE };
 }
 
 // ───────────────────── Evidence Validation (Phase 4) ─────────────────────
@@ -402,6 +439,7 @@ export async function runC4LayoutAgent(
       criterionId: C4_CRITERION.id,
       systemPrompt: buildC4SystemPrompt(index),
       validateSubmit: validateC4Submit,
+      coverage: c4CoverageTargets,
       maxToolCalls: options.maxToolCalls,
       maxResultChars: options.maxResultChars,
       maxWallMs: options.maxWallMs,

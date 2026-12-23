@@ -22,11 +22,13 @@ import type { AgentChatMessage, AgentLLM, ToolChoice } from './llm-client.ts';
  *   - ระยะเวลาทั้งหมด (maxWallMs)
  * เมื่อหมดงบ ระบบบังคับให้โมเดลตอบสุดท้ายทันที (ไม่ให้ tools แล้วรอ JSON)
  *
- * รับคำตอบสุดท้ายได้สองช่องทาง (พฤติกรรมจริงของโมเดล Qwen3 บน Groq ให้
- * ช่องทาง message content นิ่งกว่าเมื่อ evidence ยาว):
- *   1. เรียก tool `submit_result`
- *   2. พิมพ์ JSON ลงในข้อความตอบ — รูปแบบเดียวกับ submit_result
- * ทั้งสองทางผ่าน validateSubmit ของเกณฑ์เหมือนกันหมด ไม่มีทางลัดเลี่ยงการ validate
+ * คำตอบสุดท้าย:
+ *   - รอบปกติ: ต้องเรียก tool `submit_result` เท่านั้น (ข้อความล้วนไม่ถูกรับ)
+ *   - รอบที่ระบบบังคับสรุป (หมดงบ): รับ JSON ในข้อความตอบได้ รูปแบบเดียวกับ submit_result
+ * ทุกทางผ่าน validateSubmit ของเกณฑ์เหมือนกัน ไม่มีทางลัดเลี่ยงการ validate
+ *
+ * ความละเอียด: เกณฑ์ระบุ coverage() ได้ — ถ้า node เป้าหมายถูกวัดไม่ถึงสัดส่วนที่กำหนด
+ * และงบยังเหลือ จะปฏิเสธคำตอบ (สูงสุด 2 ครั้ง) พร้อมบอก node ที่เหลือ
  */
 
 // ───────────────────── ชนิดผลลัพธ์ (ตาม guide §Phase 4) ─────────────────────
@@ -89,7 +91,15 @@ export type CriterionAgentConfig = {
   maxToolCalls?: number;
   maxResultChars?: number;
   maxWallMs?: number;
+  /**
+   * เกณฑ์ความละเอียดของการตรวจ (ไม่บังคับ) — โค้ดกำหนด node ที่ควรถูกวัดด้วย analyze_spacing
+   * ถ้าวัดไม่ถึง minRatio และงบยังเหลือ จะไม่รับคำตอบ แล้วบอกโมเดลว่าเหลือ node ไหน
+   */
+  coverage?: (index: NodeIndex) => { targets: string[]; minRatio: number };
 };
+
+/** จำนวนครั้งสูงสุดที่ปฏิเสธคำตอบเพราะตรวจไม่ละเอียดพอ — กันวนไม่รู้จบ */
+const MAX_COVERAGE_REJECTIONS = 2;
 
 /** ชื่อ tool ที่ใช้ส่งคำตอบสุดท้าย — ประกอบในตัว agent ไม่ให้เกณฑ์เขียนเอง */
 export const SUBMIT_RESULT = 'submit_result' as const;
@@ -144,6 +154,9 @@ export async function runCriterionAgent(
 
   const toolCalls: CriterionAgentResult['tool_calls'] = [];
   const framesTouched = new Set<string>();
+  /** node ที่โมเดลสั่งวัดด้วย analyze_spacing แล้ว */
+  const measured = new Set<string>();
+  let coverageRejections = 0;
 
   /** กันบริบทบวมเกิน rate limit ของโฮสต์โมเดล — ดู compactHistory ด้านล่าง */
   const HISTORY_CHAR_LIMIT = 6000;
@@ -183,6 +196,19 @@ export async function runCriterionAgent(
       notes: verdict.notes,
     };
   };
+
+  /** node เป้าหมายที่ยังไม่ได้วัด ถ้าตรวจยังไม่ละเอียดพอ (ว่าง = พอแล้ว/ไม่มีเกณฑ์) */
+  const coverageShortfall = (): string[] => {
+    if (!config.coverage) return [];
+    const { targets, minRatio } = config.coverage(index);
+    if (targets.length === 0) return [];
+    const need = Math.ceil(targets.length * minRatio);
+    const done = targets.filter((id) => measured.has(id)).length;
+    return done >= need ? [] : targets.filter((id) => !measured.has(id));
+  };
+  const coverageNote = (left: string[]): string =>
+    `ยังไม่รับคำตอบ — วัด spacing ของกลุ่มย่อยยังไม่ครบตามเกณฑ์ ให้เรียก analyze_spacing กับ node_ids เหล่านี้ (ส่งพร้อมกันในครั้งเดียว) ` +
+    `แล้วค่อยสรุปด้วย ${SUBMIT_RESULT}: ${left.join(', ')}`;
 
   let resultChars = 0;
   let forcedSubmitTurn = false;
@@ -241,12 +267,26 @@ export async function runCriterionAgent(
           }
           continue;
         }
+        const left = forcedSubmitTurn || outOfBudget ? [] : coverageShortfall();
+        if (left.length > 0 && coverageRejections < MAX_COVERAGE_REJECTIONS) {
+          coverageRejections++;
+          messages.push(
+            {
+              role: 'assistant',
+              content: turn.content,
+              tool_calls: [{ type: 'function', id: submitCall.id, function: { name: submitCall.name, arguments: submitCall.arguments } }],
+            },
+            { role: 'tool', tool_call_id: submitCall.id, content: JSON.stringify({ accepted: false, error: coverageNote(left) }) },
+          );
+          continue;
+        }
         return acceptSubmit(args);
       }
 
       // ── 2. ตอบเป็นข้อความ — พยายามอ่าน JSON คำตอบสุดท้าย ──
       if (turn.tool_calls.length === 0) {
-        const parsed = turn.content ? extractJsonObject(turn.content) : null;
+        // JSON ในข้อความรับเป็นคำตอบสุดท้ายเฉพาะรอบที่ระบบบังคับสรุป (หมดงบ) — รอบปกติต้องจบด้วย submit_result
+        const parsed = (forcedSubmitTurn || outOfBudget) && turn.content ? extractJsonObject(turn.content) : null;
         if (parsed && (parsed.level !== undefined || parsed.evidence !== undefined)) {
           return acceptSubmit(parsed);
         }
@@ -260,7 +300,7 @@ export async function runCriterionAgent(
           role: 'user',
           content: forcedSubmitTurn
             ? `${budgetNote} — ตอบหน้านี้เลย`
-            : `ต้องสรุปด้วยการเรียก tool ${SUBMIT_RESULT} หรือข้อความ JSON ตามรูปแบบเดียวกัน — ตอบทันทีที่หลักฐานพอ`,
+            : `ห้ามตอบเป็นข้อความ — ถ้ายังต้องการหลักฐานให้เรียก tool ค้นหา ถ้าหลักฐานพอแล้วให้สรุปด้วยการเรียก tool ${SUBMIT_RESULT} เท่านั้น`,
         });
         forcedSubmitTurn = forcedSubmitTurn || outOfBudget;
         continue;
@@ -298,6 +338,9 @@ export async function runCriterionAgent(
             args = {};
           }
           observeIds(...Object.values(args));
+          if (call.name === 'analyze_spacing' && Array.isArray(args.node_ids)) {
+            for (const id of args.node_ids) measured.add(String(id));
+          }
           payload = tool.execute(index, args);
           resultChars += JSON.stringify(payload ?? {}).length;
         }

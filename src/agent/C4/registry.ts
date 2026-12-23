@@ -1,7 +1,7 @@
 import type { NodeIndex } from '../../main/adapter/node-index.ts';
 import type { Criterion } from '../../types.ts';
 import type { CriterionAgentConfig } from './criterion-agent.ts';
-import { buildC4SystemPrompt, validateC4Submit } from './c4-layout-agent.ts';
+import { buildC4SystemPrompt, c4CoverageTargets, validateC4Submit } from './c4-layout-agent.ts';
 
 /**
  * Registry — จับคู่ "เกณฑ์ใน rubric" กับ "config ของ criterion agent ที่ตรวจเกณฑ์นั้น"
@@ -20,6 +20,7 @@ export const CRITERION_AGENTS: Record<string, AgentFactory> = {
     criterionId: criterion.id,
     systemPrompt: buildC4SystemPrompt(index, criterion),
     validateSubmit: validateC4Submit,
+    coverage: c4CoverageTargets,
   }),
 };
 
