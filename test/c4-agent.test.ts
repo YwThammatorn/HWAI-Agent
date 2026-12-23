@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { NodeIndex } from '../src/main/adapter/node-index.ts';
-import { validateC4Submit, runC4LayoutAgent, c4ResultToCriterionScore, C4_CRITERION } from '../src/agent/C4/c4-layout-agent.ts';
+import { validateC4Submit, runC4LayoutAgent, c4ResultToCriterionScore, c4CoverageTargets, buildC4SystemPrompt, C4_CRITERION } from '../src/agent/C4/c4-layout-agent.ts';
+import { runCriterionAgent } from '../src/agent/C4/criterion-agent.ts';
+import { buildNodeIndex } from '../src/main/adapter/node-index.ts';
 import type { CriterionAgentResult } from '../src/agent/C4/criterion-agent.ts';
 import type { AgentChatMessage, AgentLLM, LlmTurn, ToolChoice } from '../src/agent/C4/llm-client.ts';
 import type { AgentTool } from '../src/agent/tools/index.ts';
@@ -13,15 +15,18 @@ const index: NodeIndex = makeIndex();
 class ScriptedLLM implements AgentLLM {
   readonly name = 'scripted';
   #turns: LlmTurn[] = [];
+  /** สำเนาข้อความที่ส่งเข้ามาแต่ละรอบ */
+  seen: AgentChatMessage[][] = [];
   constructor(turns: LlmTurn[]) {
     this.#turns = turns;
   }
   async chat(
-    _messages: AgentChatMessage[],
+    messages: AgentChatMessage[],
     _tools: AgentTool[],
     toolChoice?: ToolChoice,
   ): Promise<LlmTurn> {
     // เมื่อถูกบังคับให้ submit — ตัวปลอมที่มีสคริปต์ "ยืนยันว่าถูกบังคับ" ใคร่ครวญตรงนี้
+    this.seen.push(structuredClone(messages));
     const next = this.#turns.shift();
     if (!next) throw new Error('สคริปต์ LLM หมดก่อนจบ (เกิดการวนที่ไม่คาดคิด)');
     if (toolChoice && toolChoice !== 'auto') {
@@ -203,4 +208,98 @@ test('rubric C4 — ตรงกับ UXUI_Final_Rubric.xlsx (id, น้ำห�
   assert.equal(C4_CRITERION.layer, 'agent');
   // การแปลงเชิงเส้นตาม guide: level 2 → 2/3 × 10 ≈ 6.67
   assert.equal(Math.round((2 / 3) * 10 * 100) / 100, 6.67);
+});
+
+// ───────────────────── ความละเอียด (coverage) + จบด้วย submit_result ─────────────────────
+
+const SUBMIT_OK = {
+  level: 2,
+  reason: 'โดยรวมสม่ำเสมอ',
+  evidence: [{ node_ids: ['0:2'], property: 'itemSpacing', observed_values: [12], unit: 'px' }],
+};
+
+test('c4CoverageTargets — เลือก container ที่มีลูก ≥ 2 ภายในหน้าจอ ไม่นับตัวหน้าจอ; ไม่มีกลุ่มย่อย → ใช้หน้าจอ', () => {
+  const none = c4CoverageTargets(index);
+  assert.deepEqual(none.targets.sort(), ['0:1', '0:2']);
+
+  const doc = structuredClone(makeSnapshot());
+  const screen = doc.document.children![0];
+  screen.children!.push({
+    id: '7:1', name: 'Card', type: 'FRAME',
+    absoluteBoundingBox: { x: 24, y: 420, width: 300, height: 120 },
+    children: [
+      { id: '7:2', name: 'a', type: 'RECTANGLE', absoluteBoundingBox: { x: 24, y: 420, width: 300, height: 40 } },
+      { id: '7:3', name: 'b', type: 'RECTANGLE', absoluteBoundingBox: { x: 24, y: 470, width: 300, height: 40 } },
+    ],
+  });
+  const t = c4CoverageTargets(buildNodeIndex(doc));
+  assert.ok(t.targets.includes('7:1'));
+  assert.ok(!t.targets.includes('0:1'));
+  assert.ok(t.targets.includes('0:2')); // หน้าจอที่ไม่มีกลุ่มย่อย
+});
+
+test('runCriterionAgent — วัดไม่ถึงเกณฑ์และงบเหลือ → ไม่รับ submit_result แล้วบอก node ที่เหลือ', async () => {
+  const llm = new ScriptedLLM([
+    { content: null, tool_calls: [toolCall('t1', 'analyze_spacing', { node_ids: ['0:1'] })] },
+    { content: null, tool_calls: [toolCall('t2', 'submit_result', SUBMIT_OK)] }, // วัดแค่ 1/2 → ปฏิเสธ
+    { content: null, tool_calls: [toolCall('t3', 'analyze_spacing', { node_ids: ['0:2'] })] },
+    { content: null, tool_calls: [toolCall('t4', 'submit_result', SUBMIT_OK)] },
+  ]);
+  const result = await runCriterionAgent(
+    { criterionId: 'C4', systemPrompt: 's', validateSubmit: validateC4Submit, coverage: () => ({ targets: ['0:1', '0:2'], minRatio: 1 }) },
+    index,
+    llm,
+  );
+  assert.equal(result.status, 'completed');
+  const rejection = llm.seen[2].filter((m) => m.role === 'tool').pop()!;
+  assert.match((rejection as { content: string }).content, /0:2/);
+  assert.doesNotMatch((rejection as { content: string }).content, /0:1/);
+});
+
+test('runCriterionAgent — ปฏิเสธได้ไม่เกิน 2 ครั้ง แล้วรับคำตอบ (กันวนไม่รู้จบ)', async () => {
+  const sub = (id: string) => ({ content: null, tool_calls: [toolCall(id, 'submit_result', SUBMIT_OK)] });
+  const llm = new ScriptedLLM([sub('a'), sub('b'), sub('c')]);
+  const result = await runCriterionAgent(
+    { criterionId: 'C4', systemPrompt: 's', validateSubmit: validateC4Submit, coverage: () => ({ targets: ['0:1'], minRatio: 1 }) },
+    index,
+    llm,
+  );
+  assert.equal(result.status, 'completed');
+  assert.equal(llm.seen.length, 3);
+});
+
+test('runCriterionAgent — งบหมดแล้วรับคำตอบแม้ coverage ไม่ถึง', async () => {
+  const llm = new ScriptedLLM([
+    { content: null, tool_calls: [toolCall('a', 'list_frames')] },
+    { content: null, tool_calls: [toolCall('b', 'submit_result', SUBMIT_OK)] },
+  ]);
+  const result = await runCriterionAgent(
+    { criterionId: 'C4', systemPrompt: 's', validateSubmit: validateC4Submit, maxToolCalls: 1, coverage: () => ({ targets: ['0:1'], minRatio: 1 }) },
+    index,
+    llm,
+  );
+  assert.equal(result.status, 'completed');
+});
+
+test('runCriterionAgent — JSON ในข้อความไม่ถูกรับในรอบปกติ แต่รับในรอบที่ระบบบังคับสรุป', async () => {
+  const json = JSON.stringify(SUBMIT_OK);
+  const normal = await runCriterionAgent(
+    { criterionId: 'C4', systemPrompt: 's', validateSubmit: validateC4Submit },
+    index,
+    new ScriptedLLM([{ content: json, tool_calls: [] }, { content: null, tool_calls: [toolCall('s', 'submit_result', SUBMIT_OK)] }]),
+  );
+  assert.equal(normal.status, 'completed');
+  assert.equal(normal.tool_calls.length, 0); // รอบแรกไม่ถูกนับเป็นคำตอบ — ต้องรอ tool call
+
+  const forced = await runCriterionAgent(
+    { criterionId: 'C4', systemPrompt: 's', validateSubmit: validateC4Submit, maxToolCalls: 1 },
+    index,
+    new ScriptedLLM([{ content: null, tool_calls: [toolCall('a', 'list_frames')] }, { content: json, tool_calls: [] }]),
+  );
+  assert.equal(forced.status, 'completed');
+  assert.equal(forced.level, 2);
+});
+
+test('buildC4SystemPrompt — ไม่เปิดทางให้ตอบ JSON เป็นข้อความ', () => {
+  assert.doesNotMatch(buildC4SystemPrompt(index), /หรือตอบ JSON/);
 });
