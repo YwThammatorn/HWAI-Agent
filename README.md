@@ -238,7 +238,7 @@ node --experimental-strip-types --env-file=.env src/agent/C4/c4-demo.ts \
 ```
 
 ตัวเลือกของ `c4-demo.ts`: `--snapshot` / `--url` (+ `--local`, `--node`), `--student="<id>:<name>"` (ใส่ซ้ำได้ — ถูกถอดตัวตนและกันด้วย `GuardedAgentLLM`),
-`--model`, `--max-tool-calls`, `--out` (ค่าเริ่มต้น `materials/evaluation_result/c4-result-*.json` — คะแนน + evidence + tool call trace)
+`--model`, `--max-tool-calls`, `--log-llm=true` (หลังตรวจเสร็จ บันทึก request-response ดิบกับโมเดลทุกรอบลง `materials/evaluation_result/llm-log-*.json` ไว้ debug), `--out` (ค่าเริ่มต้น `materials/evaluation_result/c4-result-*.json` — คะแนน + evidence + tool call trace)
 
 ---
 

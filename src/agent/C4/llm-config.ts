@@ -1,4 +1,4 @@
-import { GroqAgentLLM, VllmAgentLLM, type AgentLLM } from './llm-client.ts';
+import { GroqAgentLLM, VllmAgentLLM, type AgentLLM, type OpenAICompatOptions } from './llm-client.ts';
 
 /**
  * ตั้งค่า LLM จาก env (ไม่ hardcode URL/คีย์/ชื่อโมเดล) — ใช้กับ vLLM (OpenAI-compatible) บนเครื่อง GPU ของภาควิชา
@@ -55,7 +55,7 @@ export function loadLlmConfig(env: Record<string, string | undefined> = process.
   };
 }
 
-export function createVllmLlm(cfg: LlmConfig): VllmAgentLLM {
+export function createVllmLlm(cfg: LlmConfig, extra: Partial<OpenAICompatOptions> = {}): VllmAgentLLM {
   return new VllmAgentLLM(cfg.baseUrl, cfg.model, cfg.timeoutMs, {
     apiKey: cfg.apiKey,
     temperature: cfg.temperature,
@@ -66,6 +66,7 @@ export function createVllmLlm(cfg: LlmConfig): VllmAgentLLM {
     transientRetries: cfg.retries,
     healthCheck: true,
     contextTokens: cfg.contextTokens,
+    ...extra,
   });
 }
 
@@ -73,10 +74,11 @@ export function createVllmLlm(cfg: LlmConfig): VllmAgentLLM {
 export function createAgentLlmFromEnv(
   env: Record<string, string | undefined> = process.env,
   modelOverride?: string,
+  extra: Partial<OpenAICompatOptions> = {},
 ): AgentLLM {
   const cfg = loadLlmConfig(env);
-  if (cfg) return createVllmLlm(modelOverride ? { ...cfg, model: modelOverride } : cfg);
+  if (cfg) return createVllmLlm(modelOverride ? { ...cfg, model: modelOverride } : cfg, extra);
   const key = env.GROQ_API_KEY;
   if (!key) throw new Error('ยังไม่ได้ตั้ง LLM_BASE_URL (vLLM) หรือ GROQ_API_KEY — กรุณาตั้งค่าอย่างใดอย่างหนึ่ง (ดู .env.example)');
-  return new GroqAgentLLM(key, modelOverride || env.AGENT_MODEL || undefined);
+  return new GroqAgentLLM(key, modelOverride || env.AGENT_MODEL || undefined, undefined, extra);
 }

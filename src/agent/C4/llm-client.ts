@@ -41,6 +41,20 @@ export type LlmUsageSummary = {
   outputTokens: number;
 };
 
+/** บันทึก 1 รอบ request-response ที่ยิงจริงไปยัง endpoint (ไม่รวม API key) — ใช้เปิดด้วย --log-llm */
+export type LlmExchange = {
+  /** ลำดับ request ที่ยิงจริง เริ่มที่ 1 (นับรวม retry) */
+  seq: number;
+  at: string;
+  duration_ms: number;
+  request: Record<string, unknown>;
+  /** HTTP status; null = ไม่ได้รับ response (เชื่อมต่อไม่ได้/timeout) */
+  status: number | null;
+  /** response ดิบจาก server (JSON object หรือข้อความถ้า parse ไม่ได้) */
+  response?: unknown;
+  error?: string;
+};
+
 export interface AgentLLM {
   readonly name: string;
   /** (ถ้ามี) สถิติ request/token สะสม */
@@ -270,6 +284,8 @@ export type OpenAICompatOptions = {
   healthCheck?: boolean;
   /** context window ของ server (vLLM --max-model-len); ใส่แล้ว prompt จะถูกย่อให้พอดี (prompt + max_tokens <= ค่านี้) */
   contextTokens?: number;
+  /** เรียกทุกครั้งที่ยิง request จริง (สำเร็จหรือ error) — ไม่ใส่ = ไม่บันทึก */
+  onExchange?: (e: LlmExchange) => void;
 };
 
 export type HealthStatus = { ok: boolean; models: string[]; modelFound: boolean; error?: string };
@@ -495,12 +511,24 @@ export class OpenAICompatAgentLLM implements AgentLLM {
     // รอก่อนส่งถ้าจะเกินโควตา token ต่อนาที (ถ้าตั้ง tpmLimit)
     const settle = await this.#pacer.reserve(estimateRequestTokens(payload.length, this.#maxTokens));
     this.#stats.requests++;
-    const res = await fetch(`${this.#baseUrl}/v1/chat/completions`, {
-      method: 'POST',
-      headers,
-      body: payload,
-      signal: AbortSignal.timeout(this.#timeoutMs),
-    });
+    const seq = this.#stats.requests;
+    const at = new Date().toISOString();
+    const t0 = Date.now();
+    const record = (status: number | null, response?: unknown, error?: string): void => {
+      this.#opts.onExchange?.({ seq, at, duration_ms: Date.now() - t0, request: body, status, response, error });
+    };
+    let res: Response;
+    try {
+      res = await fetch(`${this.#baseUrl}/v1/chat/completions`, {
+        method: 'POST',
+        headers,
+        body: payload,
+        signal: AbortSignal.timeout(this.#timeoutMs),
+      });
+    } catch (err) {
+      record(null, undefined, (err as Error).message);
+      throw err;
+    }
 
     if (!res.ok) {
       if (res.status === 429) this.#stats.rateLimited++;
@@ -508,7 +536,9 @@ export class OpenAICompatAgentLLM implements AgentLLM {
       const retryAfter =
         parseDurationSec(res.headers.get('retry-after')) ??
         parseDurationSec(res.headers.get('x-ratelimit-reset-tokens'));
-      throw new LlmHttpError(`${this.name} ตอบ ${res.status}: ${await res.text()}`, res.status, retryAfter);
+      const text = await res.text();
+      record(res.status, text, `HTTP ${res.status}`);
+      throw new LlmHttpError(`${this.name} ตอบ ${res.status}: ${text}`, res.status, retryAfter);
     }
 
     const json = (await res.json()) as {
@@ -518,6 +548,7 @@ export class OpenAICompatAgentLLM implements AgentLLM {
         function: { name: string; arguments: string };
       }[] } }[];
     };
+    record(res.status, json);
     this.#logUsage(json.usage?.prompt_tokens, json.usage?.completion_tokens);
     settle(json.usage?.prompt_tokens ?? 0); // แทนค่าประมาณด้วย input token จริงที่ API รายงาน
     const msg = json.choices[0]?.message;
@@ -534,7 +565,7 @@ export class OpenAICompatAgentLLM implements AgentLLM {
 }
 
 export class GroqAgentLLM extends OpenAICompatAgentLLM {
-  constructor(apiKey: string, model = 'qwen/qwen3.8-27b', timeoutMs = 120_000) {
+  constructor(apiKey: string, model = 'qwen/qwen3.8-27b', timeoutMs = 120_000, extra: Partial<OpenAICompatOptions> = {}) {
     // AGENT_TPM_LIMIT: โควตา TPM ของ org (ที่เห็นจริง: ITPM 7000 ของ qwen3.8-27b ในแผน on_demand) — ค่าเริ่มต้น 0 = ปิด pacing (ใช้ retry-after แทน)
     const tpm = Number(process.env.AGENT_TPM_LIMIT ?? 0);
     super({
@@ -545,6 +576,7 @@ export class GroqAgentLLM extends OpenAICompatAgentLLM {
       timeoutMs,
       tpmLimit: Number.isFinite(tpm) ? tpm : 0,
       maxTokens: Number(process.env.AGENT_MAX_TOKENS) > 0 ? Number(process.env.AGENT_MAX_TOKENS) : undefined,
+      ...extra,
     });
   }
 }
