@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { localSnapshotFromJsonFile, localSnapshotFromDir, DEFAULT_LOCAL_TREE_DIR } from '../src/main/adapter/local-snapshot.ts';
 import { buildNodeIndex, snapshotFromJsonFile } from '../src/main/adapter/node-index.ts';
@@ -8,14 +8,17 @@ import { buildNodeIndex, snapshotFromJsonFile } from '../src/main/adapter/node-i
 /**
  * เทสเหล่านี้อิงโฟลเดอร์ materials/node_tree_responses/ (gitignore) โดยไม่ผูกชื่อไฟล์หรือเนื้อหาตายตัว
  * — เปลี่ยน/เพิ่มไฟล์ NodeTree ในโฟลเดอร์ได้อิสระ (1 หน้าจอ → หลายหน้าจอ → งานนักศึกษา)
- * เทสเลือกไฟล์ .json แรกตามชื่อ แล้วหา node ที่ใช้ทดสอบจากเนื้อหาไฟล์นั้นเอง
+ * เทสเลือกไฟล์ .json ที่แก้ไขล่าสุด (mtime) แล้วหา node ที่ใช้ทดสอบจากเนื้อหาไฟล์นั้นเอง
  * ถ้าโฟลเดอร์ไม่มีไฟล์ (เช่นบน cloud) เทสจะถูกข้าม ไม่ตก
  */
 const files = existsSync(DEFAULT_LOCAL_TREE_DIR)
   ? readdirSync(DEFAULT_LOCAL_TREE_DIR).filter((f) => f.endsWith('.json')).sort()
   : [];
 const skip = files.length === 0 ? `ไม่มีไฟล์ .json ใน ${DEFAULT_LOCAL_TREE_DIR}` : false;
-const FILE = files.length > 0 ? join(DEFAULT_LOCAL_TREE_DIR, files[0]) : '';
+// ไฟล์ล่าสุดตามเวลาแก้ไข (ชื่อไฟล์ใช้วันที่ พ.ศ. dd-mm-yyyy เรียงตามชื่อไม่ได้)
+const FILE = files.length > 0
+  ? files.map((f) => join(DEFAULT_LOCAL_TREE_DIR, f)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs || a.localeCompare(b))[0]
+  : '';
 
 /** หา node ทดสอบจากไฟล์: หน้าจอแรก และลูกหลานที่ลึกที่สุดภายใต้หน้าจอนั้น */
 function pickTargets() {
