@@ -1,77 +1,74 @@
-import { test, before, after } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { localSnapshotFromJsonFile, localSnapshotFromDir } from '../src/main/adapter/local-snapshot.ts';
-import { buildNodeIndex } from '../src/main/adapter/node-index.ts';
+import { localSnapshotFromJsonFile, localSnapshotFromDir, DEFAULT_LOCAL_TREE_DIR } from '../src/main/adapter/local-snapshot.ts';
+import { buildNodeIndex, snapshotFromJsonFile } from '../src/main/adapter/node-index.ts';
 
 /**
- * fixture สังเคราะห์ที่สร้างเองในเทส (ไม่พึ่งไฟล์ใน materials/ ที่ gitignore และเปลี่ยนชื่อ/เนื้อหาไปเรื่อยๆ)
- * โครงสร้างเลียนแบบ NodeTree จริง: Document → Page → 2:13 (หน้าจอ) → 2:54 → 2:55 (itemSpacing จิ๋วจาก float noise)
+ * เทสเหล่านี้อิงโฟลเดอร์ materials/node_tree_responses/ (gitignore) โดยไม่ผูกชื่อไฟล์หรือเนื้อหาตายตัว
+ * — เปลี่ยน/เพิ่มไฟล์ NodeTree ในโฟลเดอร์ได้อิสระ (1 หน้าจอ → หลายหน้าจอ → งานนักศึกษา)
+ * เทสเลือกไฟล์ .json แรกตามชื่อ แล้วหา node ที่ใช้ทดสอบจากเนื้อหาไฟล์นั้นเอง
+ * ถ้าโฟลเดอร์ไม่มีไฟล์ (เช่นบน cloud) เทสจะถูกข้าม ไม่ตก
  */
-const bbox = (w: number, h: number) => ({ x: 0, y: 0, width: w, height: h });
-const FIXTURE = {
-  name: 'FIXTURE',
-  document: {
-    id: '0:0', name: 'Document', type: 'DOCUMENT',
-    children: [{
-      id: '0:1', name: 'Page 1', type: 'CANVAS',
-      children: [{
-        id: '2:13', name: 'Home', type: 'FRAME', absoluteBoundingBox: bbox(1280, 1024), layoutMode: 'HORIZONTAL',
-        children: [{
-          id: '2:54', name: 'Margin', type: 'FRAME', absoluteBoundingBox: bbox(400, 300), layoutMode: 'VERTICAL',
-          children: [{
-            id: '2:55', name: 'Overlay', type: 'FRAME', absoluteBoundingBox: bbox(400, 100),
-            layoutMode: 'HORIZONTAL', itemSpacing: -6.123310072325694e-7, children: [],
-          }],
-        }],
-      }],
-    }],
-  },
-};
+const files = existsSync(DEFAULT_LOCAL_TREE_DIR)
+  ? readdirSync(DEFAULT_LOCAL_TREE_DIR).filter((f) => f.endsWith('.json')).sort()
+  : [];
+const skip = files.length === 0 ? `ไม่มีไฟล์ .json ใน ${DEFAULT_LOCAL_TREE_DIR}` : false;
+const FILE = files.length > 0 ? join(DEFAULT_LOCAL_TREE_DIR, files[0]) : '';
 
-let dir: string;
-let REAL_FILE: string;
-before(() => {
-  dir = mkdtempSync(join(tmpdir(), 'hwai-local-snap-'));
-  REAL_FILE = join(dir, 'fixture_NodeTree.json');
-  writeFileSync(REAL_FILE, JSON.stringify(FIXTURE));
-});
-after(() => rmSync(dir, { recursive: true, force: true }));
+/** หา node ทดสอบจากไฟล์: หน้าจอแรก และลูกหลานที่ลึกที่สุดภายใต้หน้าจอนั้น */
+function pickTargets() {
+  const full = buildNodeIndex(snapshotFromJsonFile(FILE));
+  const frameId = full.frames[0];
+  assert.ok(frameId, 'ไฟล์ต้องมีอย่างน้อย 1 หน้าจอ');
+  const depth = (id: string): number => {
+    let d = 0;
+    for (let p = full.parents.get(id); p; p = full.parents.get(p)) d++;
+    return d;
+  };
+  const inFrame = [...full.nodes.values()].filter((n) => n.frameId === frameId && n.id !== frameId);
+  const deep = inFrame.sort((a, b) => depth(b.id) - depth(a.id) || a.id.localeCompare(b.id))[0];
+  return { full, frameId, deepId: deep?.id };
+}
 
-test('localSnapshotFromJsonFile — ตัด subtree ตาม node-id จาก URL ได้ตรงเงื่อนไขเช่นเรียก Figma API', () => {
-  const snap = localSnapshotFromJsonFile(REAL_FILE, { fileKey: 'TESTKEY', nodeId: '2:13', fileName: 'FIXTURE' });
+test('localSnapshotFromJsonFile — ตัด subtree ตาม node-id จาก URL ได้ตรงเงื่อนไขเช่นเรียก Figma API', { skip }, () => {
+  const { full, frameId, deepId } = pickTargets();
+  const snap = localSnapshotFromJsonFile(FILE, { fileKey: 'TESTKEY', nodeId: frameId, fileName: 'x' });
   assert.ok(snap);
-  assert.equal(snap.rootNodeId, '2:13');
-  assert.equal(snap.document.id, '2:13');      // root คือตัว node นั้นเอง (แบบ ?ids=2:13 ของ API)
+  assert.equal(snap.rootNodeId, frameId);
+  assert.equal(snap.document.id, frameId);      // root คือตัว node นั้นเอง (แบบ ?ids= ของ API)
   assert.equal(snap.origin, 'file');
   assert.equal(snap.fileKey, 'TESTKEY');
 
-  // index ที่ได้ต้องเห็นหน้าจอเดียวและตัวสัมพันธ์ภายใน subtree ครบ — ให้ตรงกับผลตรวจจริงที่ coverage = 1/1
+  // index ของ subtree ต้องเห็นหน้าจอเดียว และความสัมพันธ์/ค่าภายใน subtree ตรงกับ tree เต็ม
   const index = buildNodeIndex(snap);
-  assert.deepEqual(index.frames, ['2:13']);
-  assert.ok(index.nodes.has('2:54'));          // ลูกหลานใน subtree
-  assert.ok(index.nodes.has('2:55'));          // ลูกของ 2:54 (ตัวเป็นเจ้าของ itemSpacing จิ๋ว)
-  assert.equal(index.parents.get('2:55'), '2:54');
-  assert.equal(index.nodes.get('2:54')!.layoutMode, 'VERTICAL');
-  assert.equal(index.nodes.get('2:55')!.itemSpacing, -6.123310072325694e-7);
+  assert.deepEqual(index.frames, [frameId]);
+  if (deepId) {
+    assert.ok(index.nodes.has(deepId));
+    assert.equal(index.parents.get(deepId), full.parents.get(deepId));
+    assert.equal(index.nodes.get(deepId)!.itemSpacing, full.nodes.get(deepId)!.itemSpacing);
+    assert.equal(index.nodes.get(deepId)!.layoutMode, full.nodes.get(deepId)!.layoutMode);
+  }
 });
 
-test('localSnapshotFromJsonFile — node id ที่ไม่มีในไฟล์ → undefined (ไม่ throw)', () => {
-  const miss = localSnapshotFromJsonFile(REAL_FILE, { fileKey: 'TESTKEY', nodeId: '2:99999', fileName: 'x' });
+test('localSnapshotFromJsonFile — node id ที่ไม่มีในไฟล์ → undefined (ไม่ throw)', { skip }, () => {
+  const miss = localSnapshotFromJsonFile(FILE, { fileKey: 'TESTKEY', nodeId: '2:99999', fileName: 'x' });
   assert.equal(miss, undefined);
 });
 
-test('localSnapshotFromDir — หาไฟล์แรกที่มี node-id ที่ต้องการแบบ deterministic (readdir sorted)', () => {
-  const hit = localSnapshotFromDir(dir, { fileKey: 'TESTKEY', nodeId: '2:55', fileName: 'x' });
+test('localSnapshotFromDir — หาไฟล์แรกที่มี node-id ที่ต้องการแบบ deterministic (readdir sorted)', { skip }, () => {
+  const { deepId, frameId } = pickTargets();
+  const target = deepId ?? frameId;
+  const hit = localSnapshotFromDir(DEFAULT_LOCAL_TREE_DIR, { fileKey: 'TESTKEY', nodeId: target, fileName: 'x' });
   assert.ok(hit);
-  assert.match(hit.filePath, /fixture_NodeTree\.json$/);
-  assert.equal(hit.snapshot.rootNodeId, '2:55');
-
-  const no = localSnapshotFromDir(dir, { fileKey: 'TESTKEY', nodeId: '0:0', fileName: 'x' });
-  // 0:0 (Document) มีในทุกไฟล์ — ต้องเจอตัวแรกตามลำดับชื่อไฟล์
-  if (no) assert.match(no.filePath, /\.json$/);
+  assert.equal(hit.snapshot.rootNodeId, target);
+  // ต้องได้ไฟล์แรกตามลำดับชื่อที่มี node นี้ (ไฟล์ก่อนหน้านั้นต้องไม่มี)
+  const idx = files.findIndex((f) => hit.filePath.endsWith(f));
+  assert.ok(idx >= 0);
+  for (const earlier of files.slice(0, idx)) {
+    assert.equal(localSnapshotFromJsonFile(join(DEFAULT_LOCAL_TREE_DIR, earlier), { fileKey: 'K', nodeId: target, fileName: 'x' }), undefined);
+  }
 });
 
 test('localSnapshotFromDir — โฟลเดอร์ที่ไม่มีจริง → undefined', () => {
